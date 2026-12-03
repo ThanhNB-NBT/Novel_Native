@@ -4,7 +4,8 @@ package com.thanhnb.novelnative
 object WordBounds {
     fun isWordChar(s: String, i: Int): Boolean {
         val c = s[i].code
-        return c in 0x30..0x39 || c in 0x41..0x5a || c in 0x61..0x7a || c in 0x00c0..0x024f || c in 0x1e00..0x1eff || c in 0x3400..0x9fff || c == 0x5f
+        return c in 0x30..0x39 || c in 0x41..0x5a || c in 0x61..0x7a || c in 0x00c0..0x024f || c in 0x1e00..0x1eff || c in 0x3400..0x9fff || c == 0x5f ||
+            c in 0x0300..0x036f // dấu tổ hợp (chữ Việt dạng NFD, ~0,7% chương) — thiếu thì vùng chọn bị cắt giữa chữ
     }
 
     private fun wordIndex(s: String, offset: Int): Int {
@@ -73,4 +74,24 @@ object WordBounds {
         if (b <= a) return null
         return nameRun(s, a, b)
     }
+
+    /** Bỏ từ đầu tiên của vùng [start, end); còn đúng một từ thì giữ nguyên. */
+    fun shrinkLeft(s: String, start: Int, end: Int): Int {
+        var j = start
+        while (j < end && isWordChar(s, j)) j++
+        while (j < end && !isWordChar(s, j)) j++
+        return if (j >= end) start else j
+    }
+
+    /** Bỏ từ cuối cùng của vùng [start, end); còn đúng một từ thì giữ nguyên. */
+    fun shrinkRight(s: String, start: Int, end: Int): Int {
+        var j = end
+        while (j > start && isWordChar(s, j - 1)) j--
+        while (j > start && !isWordChar(s, j - 1)) j--
+        return if (j <= start) end else j
+    }
+
+    /** Số chỗ [w] đứng thành từ riêng trong [text] — cùng luật biên với _replace_word (server) và replace_word (worker). */
+    fun count(text: String, w: String): Int =
+        if (w.isEmpty()) 0 else Regex("(?<![\\p{L}\\p{N}\\p{M}])" + Regex.escape(w) + "(?![\\p{L}\\p{N}\\p{M}])").findAll(text).count()
 }

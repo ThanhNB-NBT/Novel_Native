@@ -10,10 +10,12 @@ import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
 import android.text.TextUtils
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -21,8 +23,12 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -93,42 +99,64 @@ object Notes {
 /** Menu giữ-lâu một đoạn: sửa bản dịch · lưu/bỏ lưu trích dẫn · ghi chú · chia sẻ ảnh. [onEdit] mở form sửa bản dịch sẵn có. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ParaSheet(novelId: Int, title: String, chapter: Int, idx: Int, text: String, onEdit: () -> Unit, close: () -> Unit, toast: (String) -> Unit) {
+fun ParaSheet(novelId: Int, title: String, chapter: Int, idx: Int, text: String, onEdit: () -> Unit, close: () -> Unit, hit: Int = -1, toast: (String) -> Unit) {
     val ctx = LocalContext.current
     val cs = MaterialTheme.colorScheme
     val cur = Notes.find(ctx, novelId, chapter, idx)
     var noting by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf(cur?.note.orEmpty()) }
+    // từ dưới ngón tay lúc nhấn giữ (cả cụm tên riêng) — hiện to ở đầu sheet, tô trong đoạn trích
+    val word = if (hit >= 0) WordBounds.selectAt(text, hit) else null
     fun save(note: String, msg: String) {
         val err = Notes.put(ctx, SavedNote(novelId, title, chapter, idx, text, note, cur?.at ?: System.currentTimeMillis()))
         toast(err ?: msg); close()
     }
     ModalBottomSheet(close, containerColor = cs.card) {
-        Column(Modifier.imePadding().padding(horizontal = 20.dp).padding(bottom = 16.dp)) {
-            Text(text, maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(bottom = 8.dp))
+        Column(Modifier.imePadding().padding(horizontal = 20.dp).padding(bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            word?.let { (a, b) -> Text(text.substring(a, b), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = cs.primary) }
+            Row(Modifier.height(IntrinsicSize.Min)) {
+                Box(Modifier.width(3.dp).fillMaxHeight().clip(RoundedCornerShape(50)).background(cs.primary.copy(alpha = 0.5f)))
+                Text(
+                    buildAnnotatedString {
+                        append(text)
+                        word?.let { (a, b) -> addStyle(SpanStyle(color = cs.primary, fontWeight = FontWeight.SemiBold), a, b) }
+                    },
+                    Modifier.padding(start = 12.dp), maxLines = 3, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodyMedium, fontStyle = FontStyle.Italic, color = cs.onSurfaceVariant,
+                )
+            }
             if (noting) {
                 OutlinedTextField(
                     draft, { if (it.length <= Notes.MAX_NOTE) draft = it }, Modifier.fillMaxWidth(), placeholder = { Text("Ghi chú của bạn") },
                     supportingText = { Text("${draft.length}/${Notes.MAX_NOTE}") }, maxLines = 5, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
                 )
                 Button({ save(draft.trim(), "Đã lưu ghi chú") }, Modifier.align(Alignment.End).heightIn(min = 48.dp)) { Text("Lưu ghi chú") }
-            } else {
-                NoteRow(Icons.Rounded.EditNote, "Sửa bản dịch") { onEdit() }
-                if (cur == null) NoteRow(Icons.Rounded.BookmarkAdd, "Lưu trích dẫn") { save("", "Đã lưu trích dẫn") }
-                else NoteRow(Icons.Rounded.BookmarkRemove, "Bỏ lưu trích dẫn") { Notes.remove(ctx, cur); toast("Đã bỏ lưu"); close() }
-                NoteRow(Icons.Rounded.StickyNote2, if (cur?.note.isNullOrBlank()) "Thêm ghi chú" else "Sửa ghi chú") { noting = true }
-                NoteRow(Icons.Rounded.Share, "Chia sẻ ảnh") { if (!shareQuote(ctx, text, title, chapter)) toast("Không tạo được ảnh"); close() }
+            } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ActionTile(Icons.Rounded.EditNote, if (word != null) "Sửa từ" else "Sửa bản dịch", true) { onEdit() }
+                if (cur == null) ActionTile(Icons.Rounded.BookmarkAdd, "Trích dẫn") { save("", "Đã lưu trích dẫn") }
+                else ActionTile(Icons.Rounded.BookmarkRemove, "Bỏ lưu") { Notes.remove(ctx, cur); toast("Đã bỏ lưu"); close() }
+                ActionTile(Icons.Rounded.StickyNote2, if (cur?.note.isNullOrBlank()) "Ghi chú" else "Sửa ghi chú") { noting = true }
+                ActionTile(Icons.Rounded.Share, "Chia sẻ") { if (!shareQuote(ctx, text, title, chapter)) toast("Không tạo được ảnh"); close() }
             }
         }
     }
 }
 
+/** Ô thao tác: biểu tượng trong vòng tròn + nhãn ngắn; [main] = thao tác chính, tô màu nhấn. */
 @Composable
-private fun NoteRow(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, click: () -> Unit) =
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = click), verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, null, Modifier.padding(end = 16.dp), MaterialTheme.colorScheme.primary)
-        Text(label, style = MaterialTheme.typography.bodyLarge)
+private fun RowScope.ActionTile(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, main: Boolean = false, click: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Column(
+        Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).clickable(onClick = click).padding(vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(
+            Modifier.size(52.dp).clip(RoundedCornerShape(50)).background(if (main) cs.primary else cs.surfaceContainerHighest),
+            contentAlignment = Alignment.Center,
+        ) { Icon(icon, null, Modifier.size(24.dp), tint = if (main) cs.onPrimary else cs.onSurface) }
+        Text(label, style = MaterialTheme.typography.labelMedium, color = if (main) cs.primary else cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
+}
 
 /** Màn danh sách: nhóm theo truyện, chạm để mở chương, nút thùng rác xoá kèm "Hoàn tác". */
 @Composable

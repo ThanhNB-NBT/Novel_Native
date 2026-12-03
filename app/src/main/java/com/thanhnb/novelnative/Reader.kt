@@ -207,9 +207,7 @@ fun ReaderScreen(s: Screen.Read) {
     var menuPara by remember { mutableStateOf<String?>(null) } // đoạn đang mở menu giữ-lâu (sửa dịch · trích dẫn · ghi chú)
     var hitAt by remember { mutableIntStateOf(-1) } // vị trí ký tự bị nhấn giữ trong đoạn (-1 = không biết)
     var msg by remember { mutableStateOf<String?>(null) }
-    var offerPatch by remember { mutableStateOf(false) } // vừa sửa một TÊN RIÊNG → mời "Áp cả truyện" (từ thường không có gì để áp, vá chỉ tổ nhầm)
-    LaunchedEffect(msg) { delay(if (offerPatch) 6000 else 2500); msg = null; offerPatch = false }
-    val patchScope = rememberCoroutineScope()
+    LaunchedEffect(msg) { delay(3500); msg = null }
     val go = { i: Int -> if (i >= 1) { if (i > s.index) Mascot.react(OrbMood.Happy); Nav.replace(s.copy(index = i)) } }
     // lật trang sang chương kế: chương sau mở ở trang đầu, chương trước mở ở trang cuối (đúng trang vừa lướt thấy)
     val goPaged = { i: Int -> Prefs.setPercent(s.novelId, i, if (i > s.index) 0f else 1f); go(i) }
@@ -489,13 +487,6 @@ fun ReaderScreen(s: Screen.Read) {
         msg?.let {
             Snackbar(
                 Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp),
-                action = if (!offerPatch) null else ({
-                    TextButton({
-                        offerPatch = false
-                        msg = "Đang vá cả truyện ở chế độ nền…"
-                        patchScope.launch { runCatching { Api.requestPatch(s.novelId) }.onFailure { msg = friendly(it); Mascot.react(OrbMood.Sad) } }
-                    }) { Text("Áp cả truyện") }
-                }),
             ) { Text(it) }
         }
     }
@@ -505,7 +496,7 @@ fun ReaderScreen(s: Screen.Read) {
         else if (sheet == 3) TtsSheet()
         else StyleSheet(st, dark) { sheet = 0; auto = true }
     }
-    menuPara?.let { p -> ParaSheet(s.novelId, s.title, s.index, paras.indexOf(p), p, { menuPara = null; editing = p }, { menuPara = null }) { msg = it } }
+    menuPara?.let { p -> ParaSheet(s.novelId, s.title, s.index, paras.indexOf(p), p, { menuPara = null; editing = p }, { menuPara = null }, hitAt) { msg = it } }
     editing?.let { p ->
         ModalBottomSheet({ editing = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = MaterialTheme.colorScheme.card) {
             // câu gốc chỉ dùng được khi số dòng Trung khớp số đoạn Việt (dịch 1-1)
@@ -513,7 +504,7 @@ fun ReaderScreen(s: Screen.Read) {
                 val lines = Api.chapterZh(s.novelId, s.index)
                 value = if (lines.size == paras.size) lines.getOrNull(paras.indexOf(p)) else null
             }
-            EditSheet(s.novelId, s.index, p, zh, hitAt, onDone = { m, isName -> editing = null; offerPatch = isName; msg = m; l.reload() }, onReport = { w, para -> editing = null; reportCtx = w to para; report = true })
+            EditSheet(s.novelId, s.index, p, listOfNotNull(ch?.title) + paras, zh, hitAt, onDone = { m -> editing = null; msg = m; l.reload() }, onReport = { w, para -> editing = null; reportCtx = w to para; report = true })
         }
     }
     if (report) ReportDialog(reportCtx, { report = false }) { reason ->

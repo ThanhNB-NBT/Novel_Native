@@ -494,7 +494,7 @@ object Api {
     suspend fun retranslate(novelId: Int, index: Int) = rpc("retranslate_chapter", "p_novel_id" to novelId, "p_index" to index)
     // ---------- Sửa bản dịch (RPC SECURITY DEFINER, cùng Flutter data/chapters.dart) ----------
 
-    /** Thay [wrong]→[correct] CHỈ trong đoạn [para] (server từ chối nếu đoạn không có trong chương). */
+    /** Thay [wrong]→[correct] (theo ranh giới từ) trong đoạn [para]; [para] rỗng hoặc không còn trong chương → thay cả chương + tiêu đề. */
     suspend fun editWord(novelId: Int, index: Int, wrong: String, correct: String, para: String) =
         rpc("edit_chapter_vi", "p_novel_id" to novelId, "p_index" to index, "p_wrong" to wrong, "p_correct" to correct, "p_para" to para)
 
@@ -529,10 +529,23 @@ object Api {
         raw("POST", "functions/v1/tu-vi", JSONObject(mapOf("ngay" to h.ngay.toString(), "gio" to h.gio, "gioi" to h.gioi, "xem" to xem.toString()))),
     )
 
-    /** Tên riêng đã sửa → ghi vào thuật ngữ truyện để chương dịch SAU đúng tên (chỉ sửa term đang mang đúng bản sai, như Flutter). */
-    suspend fun learnTerm(novelId: Int, wrong: String, correct: String) {
-        get("glossary_terms?select=id&novel_id=eq.$novelId&correct_vi=eq.${enc(wrong)}").objs().forEach {
-            raw("PATCH", "rest/v1/glossary_terms?id=eq.${it.getLong("id")}", JSONObject(mapOf("correct_vi" to correct, "wrong_vi" to wrong, "approved" to true)), prefer = "return=minimal")
+    /**
+     * Cặp sửa [wrong]→[correct] vào thuật ngữ truyện: job vá (request_patch) thay theo ranh giới từ ở mọi chương đã dịch,
+     * [zh] (chữ Hán gốc, nếu dò được) để prompt dịch đúng các chương SAU. Sửa term mình được sửa đang mang bản sai
+     * (RLS bỏ qua term của người khác/worker mà không báo lỗi); không có term nào như thế thì thêm term mới.
+     */
+    suspend fun learnTerm(novelId: Int, wrong: String, correct: String, zh: String?) {
+        fun q(v: String) = "\"" + v.replace("\\", "\\\\").replace("\"", "\\\"") + "\"" // giá trị trong or=(...) của PostgREST
+        val or = "(correct_vi.eq.${q(wrong)},wrong_vi.eq.${q(wrong)}" + (zh?.let { ",term_zh.eq.${q(it)}" } ?: "") + ")"
+        val fix = JSONObject(mapOf("correct_vi" to correct, "wrong_vi" to wrong, "approved" to true))
+        val n = JSONArray(raw("PATCH", "rest/v1/glossary_terms?novel_id=eq.$novelId&or=${enc(or)}&select=id", fix, prefer = "return=representation")).length()
+        if (n > 0) return
+        val row = mapOf("novel_id" to novelId, "wrong_vi" to wrong, "correct_vi" to correct, "term_type" to "other", "approved" to true, "created_by" to uid())
+        try {
+            insert("glossary_terms", row + mapOf("term_zh" to (zh ?: JSONObject.NULL)))
+        } catch (e: ApiError) {
+            if (e.code != 409 || zh == null) throw e
+            insert("glossary_terms", row) // chữ Hán đã thuộc term của worker → vẫn lưu cặp sai→đúng để vá
         }
     }
 

@@ -201,7 +201,8 @@ internal fun PagedChapter(
                             val off = lay?.getOffsetForPosition(o)?.coerceIn(0, pageText.length) ?: return@detectTapGestures
                             var acc = 0
                             var chunkStart = 0
-                            val chunk = pageText.split("\n\n").firstOrNull { val st0 = acc; acc += it.length + 2; (off < acc).also { hit -> if (hit) chunkStart = st0 } }?.trim().orEmpty()
+                            val chunk = pageText.split("\n\n").firstOrNull { val st0 = acc; acc += it.length + 2; (off < acc).also { hit -> if (hit) chunkStart = st0 } }.orEmpty()
+                                .let { raw -> raw.trim().also { chunkStart += raw.indexOf(it).coerceAtLeast(0) } } // trim() bỏ khoảng trắng đầu → dời mốc theo, không thì chọn lệch chữ
                             c.paragraphs.firstOrNull { it.contains(chunk) }?.let { para -> onEdit(para, (para.indexOf(chunk) + off - chunkStart).coerceIn(0, para.length)) }
                         })
                     },
