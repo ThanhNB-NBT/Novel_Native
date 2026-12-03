@@ -389,6 +389,15 @@ object Api {
     const val SEARCH_PAGE = 60
 
     suspend fun search(f: Filter, offset: Int = 0): List<Novel> {
+        // Có từ khoá → RPC search_novels (mig 163/164): dưới RLS ilike không dùng được index trigram, câu PostgREST quét cả bảng 120–150 ms; RPC ~6 ms.
+        if (f.q.isNotBlank()) {
+            val p = StringBuilder("rpc/search_novels?p_query=").append(enc(boDau(f.q.trim()).replace(',', ' ')))
+            if (f.minChapters > 0) p.append("&p_min_chapters=${f.minChapters}")
+            f.status?.let { p.append("&p_status=").append(enc(it)) }
+            f.genre?.let { p.append("&p_genre=").append(enc(it)) }
+            if (f.sources.isNotEmpty()) p.append("&p_sources=").append(enc("{${f.sources.joinToString(",")}}"))
+            return get("$p&p_limit=$SEARCH_PAGE&p_offset=$offset").objs().map(::novel)
+        }
         val p = StringBuilder("novels?select=$COLS&$VISIBLE")
         if (f.q.isNotBlank()) p.append("&search_norm=ilike.").append(enc("*${boDau(f.q.trim()).replace(',', ' ')}*"))
         if (f.minChapters > 0) p.append("&chapter_count_source=gte.${f.minChapters}")
@@ -422,18 +431,24 @@ object Api {
     }
 
     private suspend fun tocOnline(novelId: Int): List<ChapterRef> {
-        val all = mutableListOf<ChapterRef>()
-        while (true) {
-            val page = get(
-                "chapters?select=chapter_index,title_vi,title_zh,translation_status&novel_id=eq.$novelId" +
-                    "&order=chapter_index.asc&offset=${all.size}&limit=1000",
-            ).objs()
-            page.mapTo(all) {
-                val i = it.getInt("chapter_index")
-                ChapterRef(i, it.str("title_vi") ?: it.str("title_zh") ?: "Chương $i", it.optString("translation_status") == "done", it.optString("translation_status") == "queued")
-            }
-            if (page.size < 1000) return all
+        val q = "chapters?select=chapter_index,title_vi,title_zh,translation_status&novel_id=eq.$novelId&order=chapter_index.asc&limit=1000&offset="
+        fun refs(a: JSONArray) = a.objs().map {
+            val i = it.getInt("chapter_index")
+            ChapterRef(i, it.str("title_vi") ?: it.str("title_zh") ?: "Chương $i", it.optString("translation_status") == "done", it.optString("translation_status") == "queued")
         }
+        // Trang đầu kèm count=exact (Content-Range "0-999/3149") → các trang sau tải song song: truyện 3000 chương 1 vòng mạng thay vì 4 vòng nối tiếp
+        val h = mutableMapOf<String, String>()
+        val all = refs(JSONArray(raw("GET", "rest/v1/${q}0", prefer = "count=exact", headerOut = h))).toMutableList()
+        if (all.size < 1000) return all
+        val total = h["range"]?.substringAfter('/')?.toIntOrNull() ?: 0
+        coroutineScope { (1000 until total step 1000).map { off -> async { refs(get("$q$off")) } }.awaitAll() }.forEach { all += it }
+        // chương mới chèn giữa lúc tải (hoặc thiếu Content-Range) → tải bù nối tiếp như cũ
+        while (all.size % 1000 == 0) {
+            val page = refs(get("$q${all.size}"))
+            all += page
+            if (page.size < 1000) break
+        }
+        return all
     }
 
     suspend fun chapter(novelId: Int, index: Int): Chapter? {
