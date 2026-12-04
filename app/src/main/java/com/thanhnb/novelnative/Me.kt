@@ -274,7 +274,7 @@ fun AccountTab() {
                 { SettingTile(Icons.Rounded.Bookmarks, "Trích dẫn và ghi chú", "Các đoạn bạn đã lưu khi đọc", { Nav.push(Screen.NotesList) }) },
                 { SettingTile(Icons.Rounded.Lightbulb, "Hướng dẫn sử dụng", "Mẹo đọc, lưu và yêu cầu dịch", { Nav.push(Screen.Guide) }) },
                 { SettingTile(Icons.Rounded.NewReleases, "Có gì mới", "Ghi chú các bản phát hành gần nhất", { Nav.push(Screen.Changelog) }) },
-                { SettingTile(Icons.Rounded.Speed, "Theo dõi máy", "CPU, RAM, pin, mạng, nhiệt độ", { Nav.push(Screen.Monitor) }) },
+                { SettingTile(Icons.Rounded.Speed, "Theo dõi máy", "CPU, RAM, pin, mạng, GPS, cảm biến, thời gian dùng", { Nav.push(Screen.Monitor) }) },
                 { UpdateTile() },
             )
             Text(

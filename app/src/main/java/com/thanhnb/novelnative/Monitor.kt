@@ -22,7 +22,22 @@ import android.net.TrafficStats
 import android.view.FrameMetrics
 import android.view.Display
 import android.view.Window
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -52,10 +67,22 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
 
-/** Một nhóm thông số: tiêu đề + các dòng (tên → giá trị). */
-private class MGroup(val title: String, val rows: List<Pair<String, String>>)
+/** Thanh mức dưới một dòng: Load = cao là xấu (CPU, RAM, nhiệt), Level = thấp là xấu (pin, sóng), Plain = chỉ so tỉ lệ. */
+internal enum class Tone { Load, Level, Plain }
+internal class Bar(val frac: Float, val tone: Tone = Tone.Load)
 
-private class Sample(val cpuApp: Float, val ramMb: Float, val netKbs: Float, val groups: List<MGroup>)
+/** Một nhóm thông số: tiêu đề + các dòng (tên → giá trị); [badge] tóm tắt ở góc thẻ, [bars] vẽ thanh dưới dòng cùng tên. */
+internal class MGroup(
+    val title: String, val rows: List<Pair<String, String>>,
+    val badge: String? = null, val warn: Boolean = false, val bars: Map<String, Bar> = emptyMap(),
+)
+
+private class Dial(val label: String, val frac: Float?, val sub: String?, val invert: Boolean = false)
+
+private class Sample(
+    val cpuApp: Float, val ramMb: Float, val netKbs: Float, val groups: List<MGroup>,
+    val gauges: List<Dial>, val thermal: String, val hot: Boolean,
+)
 
 /** Đếm khung hình thật sự được vẽ (không ép vẽ) — chỉ có số khi màn hình đang chuyển động/cuộn. */
 private class Frames {
@@ -210,6 +237,18 @@ private class Sampler(val ctx: Context) {
         val dm = ctx.resources.displayMetrics
         val hz = ctx.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)?.refreshRate ?: 0f
 
+        val sys = sysCpu()
+        val levelPct = 100 * level / scale
+        val diskUsed = 1f - fs.availableBytes.toFloat() / fs.totalBytes
+        val hot = Build.VERSION.SDK_INT >= 29 && pm.currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE
+        val gb = 1073741824.0
+        val gauges = listOf(
+            if (sys != null) Dial("CPU máy", sys / 100f, "$cores nhân") else Dial("CPU app", cpuApp / 100f, "$cores nhân"),
+            Dial("RAM", used.toFloat() / mi.totalMem, "%.1f/%.1f GB".format(used / gb, mi.totalMem / gb)),
+            Dial("Pin", levelPct / 100f, "%.0f °C".format((b?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0) / 10f), invert = true),
+            Dial("Bộ nhớ", diskUsed, "%.0f/%.0f GB".format((fs.totalBytes - fs.availableBytes) / gb, fs.totalBytes / gb)),
+        )
+
         return Sample(cpuApp, pssMb, down / 1024,
             listOf(
                 MGroup("App này", listOf(
@@ -225,15 +264,15 @@ private class Sampler(val ctx: Context) {
                     "Dung lượng app" to storage.ifEmpty { "đang tính…" },
                     "Vẽ khung hình" to frames,
                 )),
-                MGroup("CPU toàn máy", listOfNotNull(
+                MGroup("CPU toàn máy", badge = thermal, warn = hot, bars = sys?.let { mapOf("Tải toàn máy" to Bar(it / 100f)) }.orEmpty(), rows = listOfNotNull(
                     "Số nhân" to "$cores",
-                    "Tải toàn máy" to (sysCpu()?.let { "%.0f%%".format(it) } ?: "Android chặn app đọc"),
+                    "Tải toàn máy" to (sys?.let { "%.0f%%".format(it) } ?: "Android chặn app đọc"),
                     freqs()?.let { "Xung từng nhân" to it },
                     "Kiến trúc" to Build.SUPPORTED_ABIS.joinToString(", "),
                     "Nhiệt (hệ thống)" to thermal,
                     headroom?.let { "Dư địa nhiệt" to it },
                 )),
-                MGroup("RAM máy", listOf(
+                MGroup("RAM máy", badge = if (mi.lowMemory) "Thiếu RAM" else null, warn = true, bars = mapOf("Đang dùng" to Bar(used.toFloat() / mi.totalMem)), rows = listOf(
                     "Tổng" to fmtBytes(mi.totalMem),
                     "Đang dùng" to "${fmtBytes(used)} (${100 * used / mi.totalMem}%)",
                     "Còn trống" to fmtBytes(mi.availMem),
@@ -241,7 +280,7 @@ private class Sampler(val ctx: Context) {
                     "Trạng thái" to if (mi.lowMemory) "THIẾU RAM" else "Ổn",
                     "Giới hạn heap app" to "${am.memoryClass} MB (tối đa ${am.largeMemoryClass} MB)",
                 )),
-                MGroup("Pin", listOf(
+                MGroup("Pin", badge = status, warn = levelPct <= 15, bars = mapOf("Mức" to Bar(levelPct / 100f, Tone.Level)), rows = listOf(
                     "Mức" to "${100 * level / scale}%",
                     "Trạng thái" to "$status · $plug",
                     "Dòng" to "$ma mA (âm = đang xả trên đa số máy)",
@@ -253,16 +292,17 @@ private class Sampler(val ctx: Context) {
                     "Điện tích còn" to "${bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER) / 1000} mAh",
                     "Tiết kiệm pin" to if (pm.isPowerSaveMode) "Bật" else "Tắt",
                 ) + batteryHealth(ctx, bm, 100 * level / scale, cycles)),
-                MGroup("Mạng", listOf(
+                MGroup("Mạng", badge = link, rows = listOf(
                     "Kết nối" to link,
                     "Băng thông báo cáo" to (caps?.let { "↓ ${it.linkDownstreamBandwidthKbps / 1000} · ↑ ${it.linkUpstreamBandwidthKbps / 1000} Mbps" } ?: "—"),
                     "Tốc độ tức thời" to "↓ ${fmtBytes(down.toLong())}/s · ↑ ${fmtBytes(up.toLong())}/s",
                     "Tổng từ khi bật máy" to "↓ ${fmtBytes(rx)} · ↑ ${fmtBytes(tx)}",
                     "Mạng tính cước" to if (cm.isActiveNetworkMetered) "Có" else "Không",
                 )),
-                MGroup("Bộ nhớ trong", listOf(
+                MGroup("Bộ nhớ trong", bars = mapOf("Đã dùng" to Bar(diskUsed)), rows = listOf(
                     "Tổng" to fmtBytes(fs.totalBytes),
-                    "Còn trống" to "${fmtBytes(fs.availableBytes)} (${100 * fs.availableBytes / fs.totalBytes}%)",
+                    "Đã dùng" to "${fmtBytes(fs.totalBytes - fs.availableBytes)} (${(100 * diskUsed).toInt()}%)",
+                    "Còn trống" to fmtBytes(fs.availableBytes),
                 )),
                 MGroup("Thiết bị", listOf(
                     "Máy" to "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}",
@@ -274,10 +314,38 @@ private class Sampler(val ctx: Context) {
                     "Máy RAM thấp" to if (am.isLowRamDevice) "Có" else "Không",
                 )),
             ),
+            gauges, thermal, hot,
         )
     }
 }
 
+private val tabs = listOf("Tổng quan", "Mạng", "Cảm biến", "Thiết bị", "Dùng máy")
+
+/** Nhóm nào nằm tab nào; nhóm lạ rơi về "Thiết bị". */
+private val groupTab = mapOf(
+    "App này" to 0, "CPU toàn máy" to 0, "RAM máy" to 0, "Pin" to 0, "Bộ nhớ trong" to 0,
+    "Mạng" to 1, "Wi-Fi" to 1, "Mạng di động" to 1, "GPS · vệ tinh" to 1,
+    "Cảm biến" to 2, "GPU · nhiệt linh kiện" to 2,
+    "Thiết bị" to 3, "Màn hình · âm thanh" to 3,
+    "Dùng máy hôm nay" to 4,
+)
+
+private val groupIcon: Map<String, ImageVector> = mapOf(
+    "App này" to Icons.Rounded.AutoStories, "CPU toàn máy" to Icons.Rounded.Memory, "RAM máy" to Icons.Rounded.DeveloperBoard,
+    "Pin" to Icons.Rounded.BatteryChargingFull, "Bộ nhớ trong" to Icons.Rounded.SdStorage, "Mạng" to Icons.Rounded.SwapVert,
+    "Wi-Fi" to Icons.Rounded.Wifi, "Mạng di động" to Icons.Rounded.SignalCellularAlt, "GPS · vệ tinh" to Icons.Rounded.SatelliteAlt,
+    "Cảm biến" to Icons.Rounded.Sensors, "GPU · nhiệt linh kiện" to Icons.Rounded.Thermostat, "Thiết bị" to Icons.Rounded.PhoneAndroid,
+    "Màn hình · âm thanh" to Icons.Rounded.BrightnessMedium, "Dùng máy hôm nay" to Icons.Rounded.Timelapse,
+)
+
+@Composable
+private fun toneColor(b: Bar): Color = when (b.tone) {
+    Tone.Load -> levelColor(b.frac, MaterialTheme.colorScheme.live)
+    Tone.Level -> levelColor(1f - b.frac, MaterialTheme.colorScheme.live)
+    Tone.Plain -> MaterialTheme.colorScheme.primary
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MonitorScreen() {
     val view = LocalView.current
@@ -286,6 +354,11 @@ fun MonitorScreen() {
     val cpuH = remember { mutableStateListOf<Float>() }
     val ramH = remember { mutableStateListOf<Float>() }
     val netH = remember { mutableStateListOf<Float>() }
+    val extra = remember { MonitorExtra(view.context.applicationContext) }
+    var extraGroups by remember { mutableStateOf(emptyList<MGroup>()) }
+    var tick by remember { mutableIntStateOf(0) }
+    val liveKey = remember(tick) { extra.liveKey() }
+    DisposableEffect(liveKey) { extra.start(); onDispose { extra.stop() } }
 
     DisposableEffect(view) {
         val w = (view.context as Activity).window
@@ -302,65 +375,105 @@ fun MonitorScreen() {
         while (true) {
             sampler.frames = sampler.frameSink.take() ?: "không có khung mới (màn đứng yên) — cuộn để đo"
             val s = withContext(Dispatchers.Default) { sampler.read() }
+            extraGroups = withContext(Dispatchers.Default) { extra.groups() }
             cur = s
+            tick++
             fun <T> MutableList<T>.push(x: T) { add(x); if (size > SLOTS) removeAt(0) }
             cpuH.push(s.cpuApp); ramH.push(s.ramMb); netH.push(s.netKbs)
             delay(1000)
         }
     }
 
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+
     Column(Modifier.fillMaxSize()) {
-        PageHeader("CPU · RAM · pin · mạng · nhiệt", "Theo dõi máy", "測", back = true)
+        PageHeader("CPU · RAM · pin · mạng · GPS · cảm biến", "Theo dõi máy", "測", back = true)
+        // hàng chip đứng yên ngoài danh sách cuộn: đổi nhóm không phải cuộn ngược lên đầu
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) { tabs.forEachIndexed { i, label -> FilterChip(tab == i, { tab = i }, { Text(label) }) } }
         val s = cur
         if (s == null) { CenterSpinner(); return@Column }
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            item { StatusCard(s) }
-            item { StreamCard("CPU app", "%.1f%%".format(s.cpuApp), cpuH, { "%.1f%%".format(it) }, 10f, MaterialTheme.colorScheme.primary, Modifier.fillMaxWidth(), 72.dp) }
-            item {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    StreamCard("RAM app", "%.0f MB".format(s.ramMb), ramH, { "%.0f MB".format(it) }, 64f, MaterialTheme.colorScheme.tertiary, Modifier.weight(1f))
-                    StreamCard("Mạng ↓", "%.0f KB/s".format(s.netKbs), netH, { "%.0f KB/s".format(it) }, 32f, MaterialTheme.colorScheme.secondary, Modifier.weight(1f))
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            item(key = "perms") { MonitorPermsCard(tick) }
+            if (tab == 0) {
+                item(key = "hero") { HeroCard(s) }
+                item(key = "cpu") { StreamCard("CPU app", "%.1f%%".format(s.cpuApp), cpuH, { "%.1f%%".format(it) }, 10f, MaterialTheme.colorScheme.primary, Modifier.fillMaxWidth(), 72.dp) }
+                item(key = "ramnet") {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        StreamCard("RAM app", "%.0f MB".format(s.ramMb), ramH, { "%.0f MB".format(it) }, 64f, MaterialTheme.colorScheme.tertiary, Modifier.weight(1f))
+                        StreamCard("Mạng ↓", "%.0f KB/s".format(s.netKbs), netH, { "%.0f KB/s".format(it) }, 32f, MaterialTheme.colorScheme.secondary, Modifier.weight(1f))
+                    }
                 }
             }
-            items(s.groups) { g ->
-                val cs = MaterialTheme.colorScheme
-                PaperCard {
-                    Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
-                        Text(g.title, style = MaterialTheme.typography.titleSmall, color = cs.primary, modifier = Modifier.padding(bottom = 4.dp))
-                        g.rows.forEachIndexed { i, (k, v) ->
-                            if (i > 0) HorizontalDivider(color = cs.outlineVariant.copy(alpha = .35f))
-                            Row(Modifier.padding(vertical = 8.dp), verticalAlignment = androidx.compose.ui.Alignment.Top) {
-                                Text(k, Modifier.weight(.42f), fontSize = 13.sp, color = cs.onSurfaceVariant)
-                                Text(v, Modifier.weight(.58f), fontSize = 13.sp, fontWeight = FontWeight.Medium, color = cs.onSurface, textAlign = TextAlign.End)
-                            }
-                        }
+            items((s.groups + extraGroups).filter { (groupTab[it.title] ?: 3) == tab }, key = { it.title }) { GroupCard(it) }
+        }
+    }
+}
+
+/** Đầu tab Tổng quan: tình trạng một dòng (màu + chữ, không chỉ màu), viên nhiệt hệ thống, 4 vòng đo chính. */
+@Composable
+private fun HeroCard(s: Sample) {
+    val cs = MaterialTheme.colorScheme
+    val (label, color) = when {
+        s.cpuApp < 35f -> "App đang chạy nhẹ" to cs.live
+        s.cpuApp < 70f -> "App đang bận" to cs.legible(Color(0xFFD9962B))
+        else -> "App đang quá tải" to cs.error
+    }
+    PaperCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(10.dp).background(color, CircleShape))
+                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                    Text(label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text("CPU %.1f%% · RAM %.0f MB".format(s.cpuApp, s.ramMb), style = monoStyle(11), maxLines = 1)
+                }
+                if (s.thermal != "—") StatusPill("Nhiệt ${s.thermal.lowercase()}", if (s.hot) cs.error else cs.live)
+            }
+            Row(Modifier.fillMaxWidth()) {
+                s.gauges.forEach { g -> RingGauge(g.label, g.frac, g.sub, Modifier.weight(1f), diameter = 70.dp, invert = g.invert, ok = MaterialTheme.colorScheme.live) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GroupCard(g: MGroup) {
+    val cs = MaterialTheme.colorScheme
+    // cùng nền LocalTextStyle với cột nhãn để hai cột thẳng hàng; tnum: chữ số đều cột, số đổi mỗi giây không nhảy
+    val value = LocalTextStyle.current.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum", textAlign = TextAlign.End)
+    PaperCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(34.dp).background(cs.primary.copy(alpha = .12f), CircleShape), Alignment.Center) {
+                    Icon(groupIcon[g.title] ?: Icons.Rounded.Info, null, Modifier.size(18.dp), tint = cs.primary)
+                }
+                Text(g.title, Modifier.weight(1f).padding(horizontal = 12.dp), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                g.badge?.let { StatusPill(it, if (g.warn) cs.error else cs.primary) }
+            }
+            Spacer(Modifier.height(6.dp))
+            g.rows.forEachIndexed { i, (k, v) ->
+                if (i > 0) HorizontalDivider(color = cs.outlineVariant.copy(alpha = .35f))
+                Column(Modifier.padding(vertical = 9.dp)) {
+                    Row(verticalAlignment = Alignment.Top) {
+                        Text(k, Modifier.weight(.42f), fontSize = 13.sp, color = cs.onSurfaceVariant)
+                        Text(v, Modifier.weight(.58f), style = value, color = cs.onSurface)
                     }
+                    g.bars[k]?.let { MeterBar(it) }
                 }
             }
         }
     }
 }
 
-/** Tình trạng một dòng: màu + chữ (không chỉ màu) theo CPU app, kèm số liệu chính. */
+/** Thanh mức mảnh dưới một dòng; trượt mềm khi số đổi mỗi giây thay vì giật. */
 @Composable
-private fun StatusCard(s: Sample) {
-    val cs = MaterialTheme.colorScheme
-    val (label, color) = when {
-        s.cpuApp < 35f -> "App đang chạy nhẹ" to Color(0xFF2E9E6B)
-        s.cpuApp < 70f -> "App đang bận" to Color(0xFFD9962B)
-        else -> "App đang quá tải" to cs.error
-    }
-    PaperCard(Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(16.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            Box(Modifier.size(12.dp).background(color, CircleShape))
-            Column(Modifier.padding(start = 12.dp)) {
-                Text(label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                Text(
-                    "CPU %.1f%% · RAM %.0f MB · mạng %.0f KB/s".format(s.cpuApp, s.ramMb, s.netKbs),
-                    style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant,
-                )
-            }
-        }
+private fun MeterBar(b: Bar) {
+    val f by animateFloatAsState(b.frac.coerceIn(0f, 1f), tween(400), label = "meter")
+    val track = MaterialTheme.colorScheme.onSurface.copy(alpha = .08f)
+    Box(Modifier.padding(top = 8.dp).fillMaxWidth().height(6.dp).background(track, RoundedCornerShape(50))) {
+        Box(Modifier.fillMaxWidth(f).fillMaxHeight().background(toneColor(b), RoundedCornerShape(50)))
     }
 }
 
@@ -421,11 +534,11 @@ fun StatusPill(text: String, color: Color, modifier: Modifier = Modifier) = Text
 
 /** Đồng hồ vòng: số phần trăm ở giữa, nhãn và chi tiết bên dưới. [frac] null = chưa có số liệu (vòng trống, dấu —). */
 @Composable
-fun RingGauge(label: String, frac: Float?, sub: String?, modifier: Modifier = Modifier) {
+fun RingGauge(label: String, frac: Float?, sub: String?, modifier: Modifier = Modifier, diameter: Dp = 84.dp, invert: Boolean = false, ok: Color = MaterialTheme.colorScheme.primary) {
     val cs = MaterialTheme.colorScheme
-    val tint = levelColor(frac ?: 0f, cs.primary)
+    val tint = levelColor(if (invert) 1f - (frac ?: 1f) else frac ?: 0f, ok) // invert: thấp mới là xấu (pin)
     Column(modifier, horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
-        Box(Modifier.size(84.dp), androidx.compose.ui.Alignment.Center) {
+        Box(Modifier.size(diameter), androidx.compose.ui.Alignment.Center) {
             Canvas(Modifier.fillMaxSize()) {
                 val w = 9.dp.toPx(); val inset = w / 2
                 val arc = androidx.compose.ui.geometry.Size(size.width - w, size.height - w)
@@ -435,6 +548,6 @@ fun RingGauge(label: String, frac: Float?, sub: String?, modifier: Modifier = Mo
             Text(if (frac == null) "—" else "%.0f%%".format(frac * 100), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         }
         Text(label, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-        if (sub != null) Text(sub, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, maxLines = 1)
+        if (sub != null) Text(sub, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
     }
 }

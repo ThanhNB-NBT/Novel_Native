@@ -31,7 +31,7 @@ import java.net.URL
  * Tự cập nhật như bản Flutter (update.dart): đọc release mới nhất của repo public trên GitHub, so version,
  * tải APK vào cacheDir rồi gọi trình cài hệ thống cài đè. Workflow release.yml tạo release khi đẩy tag v*.
  */
-class Release(val version: String, val apkUrl: String, val notes: String)
+class Release(val version: String, val apkUrl: String, val notes: String, val apkSize: Long = 0)
 
 internal const val REPO = "ThanhNB-NBT/Novel_Native"
 
@@ -49,7 +49,7 @@ suspend fun latestRelease(current: String = BuildConfig.VERSION_NAME): Release? 
     val assets = r.optJSONArray("assets") ?: return@withContext null
     val apk = (0 until assets.length()).map(assets::getJSONObject)
         .firstOrNull { it.optString("name").endsWith(".apk", ignoreCase = true) } ?: return@withContext null
-    Release(version, apk.getString("browser_download_url"), r.optString("body"))
+    Release(version, apk.getString("browser_download_url"), r.optString("body"), apk.optLong("size"))
 }
 
 /** So version x.y.z theo từng số (1.10.0 > 1.9.9). */
@@ -64,15 +64,19 @@ internal fun isNewer(a: String, b: String): Boolean {
     return false
 }
 
-private suspend fun downloadApk(ctx: Context, url: String, onProgress: (Float) -> Unit): File = withContext(Dispatchers.IO) {
-    val f = File(ctx.cacheDir, "updates/GacTruyen.apk").apply { parentFile!!.mkdirs() } // ghi đè bản tải dở lần trước
-    val c = URL(url).openConnection() as HttpURLConnection // theo 302 sang CDN của GitHub
+private suspend fun downloadApk(ctx: Context, r: Release, onProgress: (Float) -> Unit): File = withContext(Dispatchers.IO) {
+    val dir = File(ctx.cacheDir, "updates").apply { mkdirs() }
+    val f = File(dir, "GacTruyen-${r.version}.apk")
+    if (r.apkSize > 0 && f.length() == r.apkSize) return@withContext f // đã tải đủ lần trước → cài luôn
+    dir.listFiles()?.forEach { it.delete() } // bỏ bản cũ / bản tải dở
+    val part = File(dir, f.name + ".part") // tải dở không bao giờ mang tên file hoàn chỉnh
+    val c = URL(r.apkUrl).openConnection() as HttpURLConnection // theo 302 sang CDN của GitHub
     c.connectTimeout = 15_000
     c.readTimeout = 30_000
     if (c.responseCode != 200) throw IOException("HTTP ${c.responseCode}")
     val total = c.contentLengthLong
     c.inputStream.use { input ->
-        f.outputStream().use { out ->
+        part.outputStream().use { out ->
             val buf = ByteArray(64 * 1024)
             var got = 0L
             while (true) {
@@ -85,6 +89,8 @@ private suspend fun downloadApk(ctx: Context, url: String, onProgress: (Float) -
             }
         }
     }
+    if (r.apkSize > 0 && part.length() != r.apkSize) throw IOException("tải thiếu (${part.length()}/${r.apkSize} byte)")
+    if (!part.renameTo(f)) throw IOException("không ghi được file cài")
     f
 }
 
@@ -125,7 +131,7 @@ fun UpdateDialog(release: Release, onDismiss: () -> Unit) {
                 error = null
                 scope.launch {
                     try {
-                        install(ctx, downloadApk(ctx, release.apkUrl) { progress = it })
+                        install(ctx, downloadApk(ctx, release) { progress = it })
                         onDismiss()
                     } catch (e: CancellationException) {
                         throw e
@@ -141,6 +147,14 @@ fun UpdateDialog(release: Release, onDismiss: () -> Unit) {
     )
 }
 
+/** Dọn APK của bản ≤ bản đang chạy (đã cài xong, kể cả bản tải dở). Trình cài chạy ngoài app nên chỉ dọn được ở lần mở sau. */
+private fun cleanInstalledApks(ctx: Context, current: String = BuildConfig.VERSION_NAME) {
+    File(ctx.cacheDir, "updates").listFiles()?.forEach { f ->
+        val v = f.name.substringAfter('-', "").substringBefore(".apk") // "GacTruyen-2.3.1.apk(.part)" → "2.3.1"; tên cũ không số → xoá
+        if (!isNewer(v, current)) f.delete()
+    }
+}
+
 /**
  * Mở app thì kiểm im lặng (chỉ bản release — bản debug ký khác, cài đè không được).
  * Mỗi version chỉ hỏi một lần; cờ "đã hỏi" ghi SAU khi hộp thoại đóng, để app tắt ngang thì lần sau vẫn hỏi lại.
@@ -148,8 +162,10 @@ fun UpdateDialog(release: Release, onDismiss: () -> Unit) {
 @Composable
 fun AutoUpdatePrompt() {
     if (BuildConfig.BUILD_TYPE != "release") return
+    val ctx = LocalContext.current
     var release by remember { mutableStateOf<Release?>(null) }
     LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) { cleanInstalledApks(ctx) }
         release = runCatching { latestRelease() }.getOrNull()?.takeIf { it.version != Prefs.sp.getString("update_dismissed", null) }
     }
     release?.let { r ->
