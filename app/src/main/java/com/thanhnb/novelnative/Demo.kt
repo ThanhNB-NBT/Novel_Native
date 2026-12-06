@@ -3,12 +3,12 @@ package com.thanhnb.novelnative
 /**
  * Truyện mẫu cho hành trình đo/sinh baseline profile (module :baselineprofile): mở màn đọc không cần đăng nhập,
  * không gọi server prod. Chỉ bản debug nhận id này — bản phát hành không có đường vào.
- * shortcut: cổng theo BuildConfig.DEBUG vì profile đang sinh từ bản debug; sinh từ release (plugin baselineprofile) thì đổi sang build type benchmark.
+ * Bật ở bản debug và build type benchmark (BuildConfig.DEMO), tắt ở release.
  */
 const val DEMO_NOVEL = -1
 const val DEMO_CHAPTERS = 3
 
-fun isDemo(novelId: Int) = BuildConfig.DEBUG && novelId == DEMO_NOVEL
+fun isDemo(novelId: Int) = BuildConfig.DEMO && novelId == DEMO_NOVEL
 
 internal val demoTerms = listOf("Lâm Phong", "Thanh Vân Tông", "Trúc Cơ", "Linh Khí")
 

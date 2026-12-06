@@ -46,6 +46,7 @@ android {
         buildConfigField("String", "SUPABASE_ANON_KEY", "\"$anonKey\"")
         buildConfigField("String", "ENDPOINT_CONFIG_URL", "\"$endpointConfigUrl\"")
         buildConfigField("String", "ENDPOINT_ALLOWED_HOSTS", "\"$endpointAllowedHosts\"")
+        buildConfigField("boolean", "DEMO", "false") // truyện mẫu cho đo/baseline profile (Demo.kt)
     }
 
     signingConfigs {
@@ -65,6 +66,14 @@ android {
             ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") } // bỏ x86 (chỉ máy ảo) → APK nhẹ ~25 MB
             // Máy dev: ký debug để thử bản R8; CI phát hành: keystore thật (cập nhật cài đè cần cùng chữ ký)
             signingConfig = signingConfigs.getByName(if (keystoreFile != null) "upload" else "debug")
+        }
+        debug { buildConfigField("boolean", "DEMO", "true") }
+        // Đo hiệu năng (baselineprofile/Bench.kt): như release (R8, không debuggable) nhưng ký debug, profileable, có truyện mẫu
+        create("benchmark") {
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("release")
+            buildConfigField("boolean", "DEMO", "true")
         }
     }
 

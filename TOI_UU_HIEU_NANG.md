@@ -9,7 +9,14 @@ Các phát hiện mức CAO đã được kiểm lại trực tiếp trong mã. 
 - **Đợt 0–4: đã làm**, build + unit test + bản release R8 qua; lái máy ảo không crash. Bỏ lại: 2.3 cache gradient Orb (thân di chuyển mỗi khung), 4.8 AdminReading (không có id duy nhất cho key) + AdminLlm.
 - **Đợt 5: đã lên AGP 9.5.3 + Gradle 9.6.1 + built-in Kotlin + DSL mới**, `compileSdk 37.1` (Compose 1.13 bắt buộc). R8 analyzer: shrink/optimize/obfuscate ~97%; luật duy nhất đáng kể là `-keep class com.k2fsa.sherpa.onnx.** { *; }` (2,1% code) — giữ vì JNI đọc field theo tên, thu hẹp phải thử giọng offline trên máy thật. Plugin `androidx.baselineprofile` chưa thử lại (script thủ công vẫn chạy).
 - Hành vi đổi có chủ ý: % đọc chỉ nhớ **chương gần nhất mỗi truyện** (prefs `reading_pct`), ghi sau 1,5 giây đứng yên hoặc khi rời màn.
-- **Số đo sau: chưa có số tin được.** Hành trình đọc cũ vuốt 25 ms nên màn đọc không cuộn (đã sửa: 40 bước). Lần đo lại chiều 06/12 máy bận (game chạy nền) → mọi số chậm ~5× và nhiễu lớn hơn chênh lệch trước/sau (không lưu). `tools/bench/truoc.json` là số sáng 06/12 với hành trình cũ (màn đọc chưa cuộn). Đo lại khi máy rảnh: chạy `tools\bench.ps1` trên nhánh này và trên mốc `d73c267` (worktree), so bằng `python tools/bench_summary.py`.
+- **Số đo (06/12 tối, máy rảnh, AVD gac_truyen, build type `benchmark` = như release, không debuggable; đo xen kẽ trước `d73c267` / sau, mỗi bên 2 lượt × 3 vòng):**
+
+  | | Đọc: số lần recompose | Đọc: tổng thời gian recompose | Duyệt: tổng recompose | Khởi động lạnh |
+  |---|---|---|---|---|
+  | Trước | 1961 · 2003 | 584 · 620 ms | 147 · 161 ms | 1867 · 1883 ms |
+  | Sau | 1424 · 1403 | 315 · 353 ms | 163 · 121 ms | 1861 · 1854 ms |
+
+  Màn đọc: **−29% số lần recompose, −45% thời gian recompose**, hai khoảng min–max không chồng nhau. Duyệt và khởi động: không khác quá nhiễu. Thời gian mỗi khung (P50 ~26 ms đọc, ~33 ms duyệt) bằng nhau hai bên vì máy ảo vẽ bằng GPU giả lập là sàn — muốn thấy khác biệt khung hình phải đo trên máy thật. Số liệu: `tools/bench/truoc.json`, `tools/bench/sau.json`; đo lại: `toolsench.ps1` (mốc cũ: worktree ở `d73c267` + chép Journey/Bench/bench.ps1 và áp build type benchmark).
 
 Đã sửa trong phiên soát: `Cultivation.kt:513` `ot` → `fun ot()` (HeroStage hết dựng lại mỗi khung).
 

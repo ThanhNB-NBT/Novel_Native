@@ -18,6 +18,8 @@ android {
     }
 
     targetProjectPath = ":app"
+    // :baselineprofile:connectedBenchmarkAndroidTest chạy trên build type benchmark của :app (không debuggable)
+    buildTypes { create("benchmark") { isDebuggable = true; signingConfig = signingConfigs.getByName("debug"); matchingFallbacks += listOf("release") } }
     // Macrobenchmark chạy ở tiến trình riêng: nó force-stop app đích nhiều lần
     experimentalProperties["android.experimental.self-instrumenting"] = true
 
