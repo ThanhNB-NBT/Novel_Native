@@ -10,7 +10,7 @@ import android.view.WindowManager
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.animateOffsetAsState
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -30,6 +30,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -61,7 +63,8 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
@@ -362,13 +365,17 @@ fun Orb(
     var bliss by remember { mutableStateOf(false) }
     val lastTouch = remember { mutableFloatStateOf(0f) }
     var box by remember { mutableStateOf(IntSize.Zero) }
-    var ctr by remember { mutableStateOf<Offset?>(null) }
+    // toạ độ giữ ngoài state: đọc lúc tính hướng nhìn, cuộn danh sách không làm Orb dựng lại
+    val place = remember { arrayOfNulls<LayoutCoordinates>(1) }
     var touch by remember { mutableStateOf<Offset?>(null) }
     var lookTarget by remember { mutableStateOf(Offset.Zero) }
+    // thân chỉ cần biết có/không: gaze và touch đổi theo từng sự kiện chạm
+    val gazing by remember { derivedStateOf { Mascot.gaze != null } }
+    val touching by remember { derivedStateOf { touch != null } }
 
     val listenOn = Mascot.listening && reaction == null && mood == OrbMood.Idle
     // nghe/đọc truyện thì không ngủ gật: nó thức cùng người dùng
-    val shown = reaction ?: if (!listenOn && !Mascot.reading && (asleep || night) && mood == OrbMood.Idle && Mascot.gaze == null) OrbMood.Sleepy else mood
+    val shown = reaction ?: if (!listenOn && !Mascot.reading && (asleep || night) && mood == OrbMood.Idle && !gazing) OrbMood.Sleepy else mood
     var seen by remember { mutableStateOf(Mascot.event?.first) }
     LaunchedEffect(Mascot.event) {
         Mascot.event?.let {
@@ -422,7 +429,7 @@ fun Orb(
     val fxDizzy = animateFloatAsState(if (shown == OrbMood.Dizzy) 1f else 0f, tween(300), label = "fxDizzy")
     val fxListen = animateFloatAsState(if (listenOn) 1f else 0f, tween(400), label = "fxListen")
     val fxBliss = animateFloatAsState(if (bliss) 1f else 0f, tween(300), label = "fxBliss")
-    val fxRead = animateFloatAsState(if (Mascot.reading && reaction == null && touch == null && Mascot.gaze == null) 1f else 0f, tween(350), label = "fxRead")
+    val fxRead = animateFloatAsState(if (Mascot.reading && reaction == null && !touching && !gazing) 1f else 0f, tween(350), label = "fxRead")
 
     // mỗi lần đổi cảm xúc: nảy thạch (squash) và nhảy lên nếu đang phấn khích
     val squash = remember { Animatable(0f) }
@@ -449,22 +456,26 @@ fun Orb(
     }
 
     // đang bị chạm thì nhìn ngón tay đó; ngón tay ở chỗ khác trong app thì nhìn về hướng ấy (xa hơn → liếc rõ hơn)
-    val g = Mascot.gaze
-    val aim = when {
-        touch != null -> lookTarget
-        g != null && ctr != null -> (g - ctr!!).let { v -> val d = v.getDistance(); if (d < 1f) Offset.Zero else v / d * min(1f, d / 360f) }
-        else -> Offset.Zero
+    // tính hướng nhắm ngoài composition: mỗi sự kiện chạm chỉ đổi đích của Animatable, không dựng lại Orb
+    val look = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
+    LaunchedEffect(Unit) {
+        snapshotFlow {
+            val g = Mascot.gaze
+            val lc = place[0]?.takeIf { it.isAttached }
+            when {
+                touch != null -> lookTarget
+                g != null && lc != null -> (g - lc.positionInWindow() - Offset(lc.size.width / 2f, lc.size.height / 2f)).let { v -> val d = v.getDistance(); if (d < 1f) Offset.Zero else v / d * min(1f, d / 360f) }
+                else -> Offset.Zero
+            }
+        }.collect { launch { look.animateTo(it, spring(.55f, 380f)) } }
     }
-    val touchA = animateFloatAsState(if (touch != null || g != null) 1f else 0f, tween(250), label = "touchA")
-    val look = animateOffsetAsState(aim, spring(.55f, 380f), label = "look")
+    val touchA = animateFloatAsState(if (touching || gazing) 1f else 0f, tween(250), label = "touchA")
     // hướng nhìn hiện tại = hướng nhắm đã làm mượt + chút đảo mắt khi rảnh; dùng chung cho vẽ và nghiêng 3D
     // thân luôn pastel sáng (mặt mực đậm mới nổi), viền đậm cùng tông để rõ nét ở cỡ 30dp như sticker
     val darkTheme = MaterialTheme.colorScheme.background.luminance() < .5f
     // màu thân theo cảm xúc; Idle giữ màu nhấn của app. Chuyển màu trong 0,45 giây để thân "ửng" dần chứ không nháy
-    val primary by animateColorAsState((if (bliss) OrbMood.Love else shown).tint() ?: MaterialTheme.colorScheme.primary, tween(450), label = "tint")
-    val bodyTop = lerp(primary, Color.White, if (darkTheme) .86f else .8f)
-    val bodyBot = lerp(primary, Color.White, if (darkTheme) .55f else .42f)
-    val rimCol = if (darkTheme) lerp(primary, Color.White, .25f) else lerp(primary, Color.Black, .3f)
+    // giữ dạng State, chỉ đọc trong Canvas: đổi màu chỉ vẽ lại chứ không dựng lại Orb
+    val primaryS = animateColorAsState((if (bliss) OrbMood.Love else shown).tint() ?: MaterialTheme.colorScheme.primary, tween(450), label = "tint")
     val faceCol = INK
     val armUp = animateFloatAsState(
         when (shown) { OrbMood.Cheer -> 1f; OrbMood.Wow -> .8f; OrbMood.Happy, OrbMood.Wink, OrbMood.Dizzy -> .55f; OrbMood.Love -> .3f; OrbMood.Sad, OrbMood.Sleepy -> -.35f; else -> 0f },
@@ -526,7 +537,7 @@ fun Orb(
                 .fillMaxSize()
                 .semantics { contentDescription = "Linh thú" }
                 .onSizeChanged { box = it }
-                .onGloballyPositioned { ctr = it.positionInWindow() + Offset(it.size.width / 2f, it.size.height / 2f) }
+                .onPlaced { place[0] = it }
                 .pointerInput(Unit) {
                     var lastUp = -9f
                     awaitEachGesture {
@@ -635,6 +646,10 @@ fun Orb(
             val breath = 1f + .012f * sin(te * 2.3f)
             val lean = lx * 4f + pose.rot + beat * 7f + purr * 1.2f + sin(te * 6f) * 9f * dz
             val tier = Mascot.tier
+            val primary = primaryS.value
+            val bodyTop = lerp(primary, Color.White, if (darkTheme) .86f else .8f)
+            val bodyBot = lerp(primary, Color.White, if (darkTheme) .55f else .42f)
+            val rimCol = if (darkTheme) lerp(primary, Color.White, .25f) else lerp(primary, Color.Black, .3f)
 
             // bóng đổ: nhỏ và nhạt đi khi nhảy lên
             val sh = 1f - hopT.coerceIn(0f, 1.5f) * .45f
@@ -701,6 +716,9 @@ private fun blinkFactor(d: Float) = if (d in 0f..0.16f) 1f - sin(PI.toFloat() * 
 
 /** Path dùng chung cho các hạt/lớp vẽ thêm mỗi khung hình (vẽ xong là Canvas đã sao chép nên tái dùng an toàn, vẽ tuần tự trên một luồng). */
 private val scratch = Path()
+private val bodyPath = Path()
+private val HALO = listOf(Color(0x66FFE082), Color(0x22FFD54F), Color.Transparent)
+private val HORN = listOf(Color(0xFFFFF8E1), Color(0xFFE2A862))
 
 /**
  * Thân hạt đậu: đáy bè và phẳng hơn đỉnh (đứng vững, trông "ngồi" chứ không lơ lửng), viền chỉ dẻo rất nhẹ.
@@ -710,7 +728,7 @@ private fun DrawScope.drawBody(c: Offset, r: Float, top: Color, bot: Color, rim:
     val rx = r * BODY_RX
     val ry = r * BODY_RY
     val n = 64
-    val path = Path()
+    val path = bodyPath.apply { rewind() }
     for (i in 0..n) {
         val th = i * 2f * PI.toFloat() / n
         val sn = sin(th)
@@ -755,7 +773,7 @@ private fun DrawScope.drawTierBack(c: Offset, r: Float, te: Float, tier: Int, bo
         // bối quang: đĩa sáng sau lưng kiểu tranh tiên, viền kim và chuỗi hạt xoay chậm
         val hc = Offset(c.x, c.y - ry * .3f)
         val hr = r * 1.42f
-        drawCircle(Brush.radialGradient(listOf(Color(0x66FFE082), Color(0x22FFD54F), Color.Transparent), hc, hr * 1.15f), hr * 1.15f, hc)
+        drawCircle(Brush.radialGradient(HALO, hc, hr * 1.15f), hr * 1.15f, hc)
         drawCircle(Color(0xFFFFC94D), hr, hc, style = Stroke(r * .055f))
         drawCircle(Color(0x99FFE9A8), hr * .86f, hc, style = Stroke(r * .025f))
         for (i in 0 until 8) {
@@ -785,13 +803,14 @@ private fun DrawScope.drawTierBack(c: Offset, r: Float, te: Float, tier: Int, bo
         val b = Offset(c.x + side * rx * .5f, c.y - ry * .7f)
         val tip = Offset(b.x + side * r * .3f, b.y - r * .52f)
         val wd = r * .15f
-        val horn = Path().apply {
+        val horn = scratch.apply {
+            rewind()
             moveTo(b.x - side * wd, b.y)
             quadraticTo(b.x - side * wd * .1f, b.y - r * .4f, tip.x, tip.y)
             quadraticTo(b.x + side * r * .42f, b.y - r * .16f, b.x + side * wd * 1.4f, b.y + r * .08f)
             close()
         }
-        drawPath(horn, Brush.verticalGradient(listOf(Color(0xFFFFF8E1), Color(0xFFE2A862)), startY = tip.y, endY = b.y))
+        drawPath(horn, Brush.verticalGradient(HORN, startY = tip.y, endY = b.y))
         drawPath(horn, rim, style = Stroke(r * .06f, join = StrokeJoin.Round))
     }
 }
@@ -803,7 +822,8 @@ private fun DrawScope.drawFlame(c: Offset, r: Float, t: Float, sway: Float, k: F
         val flick = if (calm) 1f else 1f + .08f * sin(t * 11f) + .05f * sin(t * 17f + 1f)
         val l = len * flick
         val tip = base + Offset(sin(sway) * l, -cos(sway) * l)
-        drawPath(Path().apply {
+        drawPath(scratch.apply {
+            rewind()
             moveTo(base.x - w, base.y)
             cubicTo(base.x - w * 1.25f, base.y - l * .55f, tip.x - w * .35f, tip.y + l * .35f, tip.x, tip.y)
             cubicTo(tip.x + w * .55f, tip.y + l * .4f, base.x + w * 1.3f, base.y - l * .5f, base.x + w, base.y)
@@ -894,10 +914,10 @@ private fun DrawScope.drawEye(kind: Eye, x: Float, y: Float, ew: Float, eh: Floa
                 drawCircle(Color.White.copy(alpha = col.alpha * .8f), ew * .2f, Offset(x + ew * .35f, y + hh * .42f))
             }
         }
-        Eye.Arc -> drawPath(Path().apply { moveTo(x - ew * 1.4f, y + ew * .6f); quadraticTo(x, y - ew * 1.9f, x + ew * 1.4f, y + ew * .6f) }, col, style = sw)
-        Eye.Line -> drawPath(Path().apply { moveTo(x - ew * 1.4f, y); quadraticTo(x, y + ew * 1.3f, x + ew * 1.4f, y) }, col, style = sw)
-        Eye.Heart -> drawPath(heart(x, y, ew * 2.1f * (1f + .1f * sin(t * 8f))), Color(0xFFFF4D7A).copy(alpha = col.alpha))
-        Eye.Star -> drawPath(sparkle(x, y, ew * 2.2f), col)
+        Eye.Arc -> drawPath(scratch.apply { rewind(); moveTo(x - ew * 1.4f, y + ew * .6f); quadraticTo(x, y - ew * 1.9f, x + ew * 1.4f, y + ew * .6f) }, col, style = sw)
+        Eye.Line -> drawPath(scratch.apply { rewind(); moveTo(x - ew * 1.4f, y); quadraticTo(x, y + ew * 1.3f, x + ew * 1.4f, y) }, col, style = sw)
+        Eye.Heart -> drawPath(heart(x, y, ew * 2.1f * (1f + .1f * sin(t * 8f)), scratch), Color(0xFFFF4D7A).copy(alpha = col.alpha))
+        Eye.Star -> drawPath(sparkle(x, y, ew * 2.2f, scratch), col)
         Eye.Spiral -> {
             // xoắn ~1,75 vòng từ tâm ra ngoài, quay liên tục; chớp mắt thu nhỏ xoáy lại
             val rr = ew * 1.75f * open.coerceIn(.2f, 1.2f)
@@ -921,7 +941,7 @@ private fun DrawScope.drawMouth(x: Float, y: Float, r: Float, smile: Float, mout
     val opened = (mouth * 4f).coerceIn(0f, 1f)
     if (closed > .01f) {
         drawPath(
-            Path().apply { moveTo(x - w, y); quadraticTo(x, y + smile * h * 1.6f, x + w, y) },
+            scratch.apply { rewind(); moveTo(x - w, y); quadraticTo(x, y + smile * h * 1.6f, x + w, y) },
             col.copy(alpha = col.alpha * closed), style = Stroke(r * .08f, cap = StrokeCap.Round),
         )
     }
@@ -931,7 +951,7 @@ private fun DrawScope.drawMouth(x: Float, y: Float, r: Float, smile: Float, mout
         // bậc ba với điểm điều khiển thu vào trong → miệng tròn trịa thay vì nhọn hai đầu; 2/3 giữ nguyên độ sâu như bậc hai
         val tc = y + (top - y) * 2f / 3f
         val bc = y + (bot - y) * 2f / 3f
-        drawPath(Path().apply { moveTo(x - w, y); cubicTo(x - w * .6f, tc, x + w * .6f, tc, x + w, y); cubicTo(x + w * .9f, bc, x - w * .9f, bc, x - w, y); close() }, col.copy(alpha = col.alpha * opened))
+        drawPath(scratch.apply { rewind(); moveTo(x - w, y); cubicTo(x - w * .6f, tc, x + w * .6f, tc, x + w, y); cubicTo(x + w * .9f, bc, x - w * .9f, bc, x - w, y); close() }, col.copy(alpha = col.alpha * opened))
         val depth = (bot - y) / 2f
         if (smile > .5f) drawOval(PINK.copy(alpha = opened * col.alpha), Offset(x - w * .5f, y + depth * .5f), Size(w, depth * .45f))
     }

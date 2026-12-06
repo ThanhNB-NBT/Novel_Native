@@ -8,7 +8,6 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
@@ -22,6 +21,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.center
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -230,23 +231,28 @@ internal fun ItemGlory(item: JSONObject, size: Dp = 88.dp) {
     val pop = remember { Animatable(.3f) }
     LaunchedEffect(Unit) { pop.animateTo(1f, spring(.45f, 300f)) }
     Box(Modifier.size(size * 1.8f), Alignment.Center) {
-        Canvas(Modifier.matchParentSize()) {
-            val c = center
+        // 12 nan + brush dựng một lần theo kích thước; mỗi khung chỉ xoay
+        Spacer(Modifier.matchParentSize().drawWithCache {
+            val c = this.size.center
             val rr = this.size.minDimension / 2f
-            rotate(rot, c) {
+            val rays = Path().apply {
                 for (i in 0 until 12) {
                     val a = i * PI.toFloat() / 6f
                     val w = .13f
-                    drawPath(Path().apply {
-                        moveTo(c.x, c.y)
-                        lineTo(c.x + cos(a - w) * rr, c.y + sin(a - w) * rr)
-                        lineTo(c.x + cos(a + w) * rr, c.y + sin(a + w) * rr)
-                        close()
-                    }, Brush.radialGradient(listOf(g.copy(.35f), Color.Transparent), c, rr))
+                    moveTo(c.x, c.y)
+                    lineTo(c.x + cos(a - w) * rr, c.y + sin(a - w) * rr)
+                    lineTo(c.x + cos(a + w) * rr, c.y + sin(a + w) * rr)
+                    close()
                 }
             }
-            drawCircle(Brush.radialGradient(listOf(g.copy(.5f * pop.value), Color.Transparent), c, rr * .7f), rr * .7f, c)
-        }
+            val rayBrush = Brush.radialGradient(listOf(g.copy(.35f), Color.Transparent), c, rr)
+            // alpha 1 rồi nhân alpha lúc vẽ = .5·pop như cũ (pop nảy quá 1 vẫn sáng hơn)
+            val core = Brush.radialGradient(listOf(g.copy(1f), Color.Transparent), c, rr * .7f)
+            onDrawBehind {
+                rotate(rot, c) { drawPath(rays, rayBrush) }
+                drawCircle(core, rr * .7f, c, alpha = (.5f * pop.value).coerceIn(0f, 1f))
+            }
+        })
         Box(Modifier.size(size).graphicsLayer { scaleX = pop.value; scaleY = pop.value }) { ItemArt(item) }
     }
 }

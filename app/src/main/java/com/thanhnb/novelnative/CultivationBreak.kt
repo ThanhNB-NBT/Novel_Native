@@ -93,7 +93,29 @@ internal fun pt(
     this.shader = shader
     if (stroke > 0f) { style = Paint.Style.STROKE; strokeWidth = stroke }
     if (add) xfermode = AddMode
-    if (blur > 0f) maskFilter = BlurMaskFilter(blur * 1.73f, BlurMaskFilter.Blur.NORMAL)
+    if (blur > 0f) maskFilter = blurOf(blur)
+    if (round) strokeCap = Paint.Cap.ROUND
+    if (roundJoin) strokeJoin = Paint.Join.ROUND
+}
+
+// MaskFilter bất biến nên dùng chung được; bán kính blur chỉ có vài giá trị cố định
+private val Blurs = HashMap<Float, BlurMaskFilter>()
+private fun blurOf(blur: Float) = Blurs.getOrPut(blur) { BlurMaskFilter(blur * 1.73f, BlurMaskFilter.Blur.NORMAL) }
+
+private val ScratchPaint = Paint()
+
+/** Như [pt] nhưng dùng lại một Paint chung (luồng vẽ chính): chỉ truyền thẳng vào lệnh vẽ, không giữ qua lần gọi ptNow kế tiếp. */
+internal fun ptNow(
+    color: Int = WHITE, shader: Shader? = null, stroke: Float = 0f, add: Boolean = false,
+    blur: Float = 0f, round: Boolean = false, roundJoin: Boolean = false,
+) = ScratchPaint.apply {
+    reset()
+    isAntiAlias = true
+    this.color = color
+    this.shader = shader
+    if (stroke > 0f) { style = Paint.Style.STROKE; strokeWidth = stroke }
+    if (add) xfermode = AddMode
+    if (blur > 0f) maskFilter = blurOf(blur)
     if (round) strokeCap = Paint.Cap.ROUND
     if (roundJoin) strokeJoin = Paint.Join.ROUND
 }
@@ -476,7 +498,7 @@ internal fun AdvanceFxDialog(r: JSONObject, kind: String, figure: String, sub: S
     val realm = r.optInt("realm", if (ascend) 9 else 1).coerceIn(1, 9)
     val grade = (realm + 1) / 2
     val color = if (!ok) 0xFFE03131.toInt() else (if (ascend || kind == "tier") gradeColor(5) else gradeColor(grade)).toArgb()
-    val shaders = remember { loadShaders() }
+    val shaders = fxShaders
     val view = LocalView.current
 
     var inTamma by remember { mutableStateOf(tamma != null) }
@@ -502,6 +524,8 @@ internal fun AdvanceFxDialog(r: JSONObject, kind: String, figure: String, sub: S
     }
 
     // tràn cả thanh trạng thái + thanh điều hướng: phông điện ảnh phải che kín UI app phía sau
+    // v/clock đổi mỗi khung: con nhận lambda và đọc ở pha vẽ, nhánh when chỉ đổi khi qua mốc ResultAt
+    val pre by remember { derivedStateOf { v < ResultAt } }
     Dialog(dismiss, DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false, decorFitsSystemWindows = false)) {
         Box(Modifier.fillMaxSize().then(if (major) Modifier else Modifier.background(Color.Black.copy(.72f)))) {
             // lớp FX phủ toàn màn
@@ -516,12 +540,12 @@ internal fun AdvanceFxDialog(r: JSONObject, kind: String, figure: String, sub: S
                 }
             }
             when {
-                inTamma && tamma != null -> TammaView(tamma, v, clock, shaders)
-                major && v < ResultAt -> Box(
+                inTamma && tamma != null -> TammaView(tamma, { v }, { clock }, shaders)
+                major && pre -> Box(
                     Modifier.fillMaxSize().graphicsLayer { strikeShake(v).let { translationX = it.x * density; translationY = it.y * density } },
                     Alignment.Center,
-                ) { CultivatorFigure(figure, realm, clock, major = true) }
-                else -> ResultView(r, kind, figure, sub, ok, major, ascend, realm, grade, color, tamma, v, clock, dismiss)
+                ) { CultivatorFigure(figure, realm, { clock }, major = true) }
+                else -> ResultView(r, kind, figure, sub, ok, major, ascend, realm, grade, color, tamma, { v }, { clock }, dismiss)
             }
         }
     }
@@ -529,38 +553,39 @@ internal fun AdvanceFxDialog(r: JSONObject, kind: String, figure: String, sub: S
 
 /** Nhân vật trong hộp thoại (AnimatedCultivator): khung 150×145, phóng 1,6× khi đại cảnh giới; lơ lửng chu kỳ 4 giây. */
 @Composable
-private fun CultivatorFigure(figure: String, realm: Int, clock: Float, major: Boolean, modifier: Modifier = Modifier) {
+private fun CultivatorFigure(figure: String, realm: Int, clock: () -> Float, major: Boolean, modifier: Modifier = Modifier) {
     val k = if (major) 1.6f else 1f
     Box(modifier.size((150 * k).dp, (145 * k).dp), Alignment.BottomCenter) {
-        ComposeCanvas(Modifier.matchParentSize()) { drawRealmScene(realm, false, emptyList(), Color(0xFF9775FA), (clock / 8f) % 1f) }
+        ComposeCanvas(Modifier.matchParentSize()) { drawRealmScene(realm, false, emptyList(), Color(0xFF9775FA), (clock() / 8f) % 1f) }
         AsyncImage(
             "file:///android_asset/cultivators/$figure.webp", null,
-            Modifier.fillMaxHeight(.92f).graphicsLayer { translationY = (sin(clock / 4f * TAU) * 4 - 6) * density },
+            Modifier.fillMaxHeight(.92f).graphicsLayer { translationY = (sin(clock() / 4f * TAU) * 4 - 6) * density },
             contentScale = ContentScale.Fit,
         )
     }
 }
 
 @Composable
-private fun TammaView(tm: JSONObject, v: Float, clock: Float, shaders: FxShaders?) {
+private fun TammaView(tm: JSONObject, v: () -> Float, clock: () -> Float, shaders: FxShaders?) {
     val win = tm.optBoolean("win")
     val color = if (win) 0xFF7048E8.toInt() else 0xFFC92A2A.toInt()
     val t = MaterialTheme.typography
     Box(Modifier.fillMaxSize(), Alignment.Center) {
         Column(
             Modifier
-                .graphicsLayer { translationX = (if (win) 0f else sin(v * PIf * 12) * 6 * (1 - v)) * density }
+                .graphicsLayer { translationX = (if (win) 0f else sin(v() * PIf * 12) * 6 * (1 - v())) * density }
                 .drawWithContent {
-                    if (shaders == null) dpCanvas { W, H -> tammaSmoke(W, H, v, win) }
+                    if (shaders == null) dpCanvas { W, H -> tammaSmoke(W, H, v(), win) }
                     drawContent()
-                    dpCanvas { W, H -> burst(W, H, v, color, win, loi = false, major = false) }
+                    dpCanvas { W, H -> burst(W, H, v(), color, win, loi = false, major = false) }
                 }
                 .padding(48.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            val p = (clock / TammaSec).coerceIn(0f, 1f)
             Box(
                 Modifier.size(126.dp).drawWithContent {
+                    val clock = clock()
+                    val p = (clock / TammaSec).coerceIn(0f, 1f)
                     val sh = shaders
                     if (sh != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) dpCanvas { W, H -> tammaVolume(sh.tamma, W / 2, H / 2, 130f, clock, p, win, false) }
                     drawContent()
@@ -570,6 +595,8 @@ private fun TammaView(tm: JSONObject, v: Float, clock: Float, shaders: FxShaders
                 AsyncImage(
                     "file:///android_asset/cult_fx/heart_demon.webp", null,
                     Modifier.fillMaxSize().graphicsLayer {
+                        val v = v()
+                        val clock = clock()
                         val pulse = 1 + sin(v * PIf * 5) * .06f
                         cameraDistance = 454f * density
                         translationY = sin(v * PIf * 3) * 7 * density
@@ -595,13 +622,14 @@ private fun TammaView(tm: JSONObject, v: Float, clock: Float, shaders: FxShaders
 @Composable
 private fun ResultView(
     r: JSONObject, kind: String, figure: String, sub: String?, ok: Boolean, major: Boolean, ascend: Boolean,
-    realm: Int, grade: Int, color: Int, tamma: JSONObject?, v: Float, clock: Float, dismiss: () -> Unit,
+    realm: Int, grade: Int, color: Int, tamma: JSONObject?, v: () -> Float, clock: () -> Float, dismiss: () -> Unit,
 ) {
     val t = MaterialTheme.typography
     Box(Modifier.fillMaxSize(), Alignment.Center) {
         Column(
             Modifier
                 .graphicsLayer {
+                    val v = v()
                     var dx = if (ok) 0f else sin(v * PIf * 10) * 8 * (1 - v)
                     var dy = 0f
                     // đại cảnh giới thành công: cú "slam" rung mạnh tắt dần ngay khi lộ kết quả
@@ -618,12 +646,14 @@ private fun ResultView(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             // nhân vật / mặt quỷ hiện dần sau chớp sáng (Interval 0,15–0,6)
-            Box(Modifier.graphicsLayer { alpha = EaseOut.at((v - .15f) / .45f) }) {
+            Box(Modifier.graphicsLayer { alpha = EaseOut.at((v() - .15f) / .45f) }) {
                 if (ok) {
-                    val intro = if (major) (v - ResultAt) / .1f else v / .7f
                     CultivatorFigure(
                         figure, realm, clock, major,
                         Modifier.drawWithContent {
+                            val v = v()
+                            val clock = clock()
+                            val intro = if (major) (v - ResultAt) / .1f else v / .7f
                             val k = size.width / density / 150f
                             dpCanvas { _, _ -> scale(k, k); qiVortex(clock / 4f, intro, color, false, major) }
                             drawContent()
@@ -636,6 +666,7 @@ private fun ResultView(
             // đại cảnh giới thành công: tên "slam" vào (1,5× → 1×, nảy) ở 90–100%
             Box(Modifier.graphicsLayer {
                 if (major && ok) {
+                    val v = v()
                     alpha = ((v - .90f) / .06f).coerceIn(0f, 1f)
                     val s = 1.5f - .5f * elasticOut(((v - .90f) / .10f).coerceIn(0f, 1f))
                     scaleX = s; scaleY = s
