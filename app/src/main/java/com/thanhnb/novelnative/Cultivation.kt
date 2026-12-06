@@ -510,7 +510,7 @@ private fun HeroStage(s: JSONObject, realmCol: Color, header: @Composable () -> 
     val ribbons = remember(qi) { if (s.elements().isEmpty()) emptyList() else qi.map { it.toArgb() } }
     // đồng hồ liên tục (vòng 4 giây) cho dải linh khí: tần số lệch nhau, không được reset theo vòng 8 giây
     val clock by produceState(0f) { val t0 = withFrameNanos { it }; while (true) value = (withFrameNanos { it } - t0) / 4e9f }
-    val ot = (t * 2f) % 1f // quỹ đạo đồ bay: vòng 4 giây như Flutter
+    fun ot() = (t * 2f) % 1f // quỹ đạo đồ bay: vòng 4 giây như Flutter; hàm chứ không val để đọc t ở pha vẽ, không dựng lại cả màn mỗi khung
     val orbiters = listOf(Triple("vukhi", ::weaponOrbit, 1f), Triple("phapbao", ::phapbaoOrbit, .82f))
         .mapNotNull { (k, orbit, sc) -> eq.optJSONObject(k)?.let { Triple(it, orbit, sc) } }
     // một lớp của mọi thứ bay quanh người: dải linh khí + vệt đuôi (Canvas) và ảnh món đồ — gọi 2 lần quanh ảnh nhân vật
@@ -518,12 +518,12 @@ private fun HeroStage(s: JSONObject, realmCol: Color, header: @Composable () -> 
         Canvas(Modifier.matchParentSize()) {
             figureSpace {
                 qiRibbons(FigC.x, FigC.y + 6, ribbons, clock, front, 1f, 1f, 4.2f, additive = false)
-                orbiters.forEach { (_, orbit, sc) -> orbitTail(orbit, ot, FigC, aura.toArgb(), sc, front) }
+                orbiters.forEach { (_, orbit, sc) -> orbitTail(orbit, ot(), FigC, aura.toArgb(), sc, front) }
             }
         }
         orbiters.forEach { (item, orbit, sc) ->
             Box(Modifier.align(Alignment.TopCenter).size((26 * sc * FigK).dp).graphicsLayer {
-                val (p, isFront) = orbit(ot, FigC)
+                val (p, isFront) = orbit(ot(), FigC)
                 alpha = if (isFront != front) 0f else if (front) 1f else .88f
                 scaleX = if (isFront) 1f else 21f / 26f; scaleY = scaleX
                 translationX = (p.x - FigC.x) * FigK * density
