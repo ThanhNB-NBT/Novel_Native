@@ -253,10 +253,10 @@ half4 main(float2 fc) {
 
 internal class FxShaders(val storm: RuntimeShader, val burst: RuntimeShader, val tamma: RuntimeShader)
 
-/** null = máy < Android 13 hoặc shader biên dịch lỗi → các lớp Canvas tự thay thế. */
-internal fun loadShaders(): FxShaders? {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return null
-    return runCatching { compileShaders() }.onFailure { Log.w("CultFx", "AGSL lỗi, dùng Canvas", it) }.getOrNull()
+/** null = máy < Android 13 hoặc shader biên dịch lỗi → các lớp Canvas tự thay thế. Biên dịch 1 lần cho cả app (uniform đặt lại mỗi lần vẽ). */
+internal val fxShaders: FxShaders? by lazy {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) null
+    else runCatching { compileShaders() }.onFailure { Log.w("CultFx", "AGSL lỗi, dùng Canvas", it) }.getOrNull()
 }
 
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)

@@ -37,7 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -53,6 +53,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
@@ -283,15 +284,21 @@ fun CultivationScreen(tab: Boolean = false) {
             LaunchedEffect(s) { while (true) { delay(1000); exp = (exp + rate).coerceIn(0.0, req) } }
             val realmCol = if (ascended) gradeColor(5) else gradeColor((realm + 1) / 2)
             val equipped = s.optJSONObject("equipped") ?: JSONObject()
-            val wearing = SlotTypes.keys.mapNotNull { equipped.optJSONObject(it)?.optInt("id") }.toSet()
-            val bag = inv.res?.getOrNull().orEmpty().filter { it.optJSONObject("cult_items")?.optInt("id") !in wearing }
-                .sortedWith(compareByDescending<JSONObject> { it.getJSONObject("cult_items").optInt("grade") })
+            // lọc + sắp túi chỉ khi dữ liệu đổi, không phải mỗi giây tick tu vi
+            val bag = remember(inv.res, s) {
+                val wearing = SlotTypes.keys.mapNotNull { equipped.optJSONObject(it)?.optInt("id") }.toSet()
+                inv.res?.getOrNull().orEmpty().filter { it.optJSONObject("cult_items")?.optInt("id") !in wearing }
+                    .sortedWith(compareByDescending<JSONObject> { it.getJSONObject("cult_items").optInt("grade") })
+            }
             val pad = Modifier.padding(horizontal = 16.dp)
 
             PullToRefreshBox(false, ::refresh) {
                 val gap = Modifier.padding(bottom = 12.dp)
-                // mỗi phẩm một nhóm: dòng tiêu đề (first = phẩm, second = cả nhóm) rồi các hàng 5 ô (first = 0)
-                val rows = bag.groupBy { it.getJSONObject("cult_items").optInt("grade") }.flatMap { (g, l) -> listOf(g to l) + l.chunked(5).map { 0 to it } }
+                // mỗi phẩm một nhóm: dòng tiêu đề (first = phẩm, second = cả nhóm) rồi các hàng 5 ô (first = 0); third = key ổn định
+                val rows = remember(bag) {
+                    bag.groupBy { it.getJSONObject("cult_items").optInt("grade") }
+                        .flatMap { (g, l) -> listOf(Triple(g, l, "g$g")) + l.chunked(5).mapIndexed { k, c -> Triple(0, c, "r$g-$k") } }
+                }
                 val bagMsg = if (inv.res?.isFailure == true) "Không tải được túi đồ — kéo xuống để thử lại." else if (bag.isEmpty()) "Chưa có vật phẩm — đọc truyện để nhận cơ duyên." else null
                 LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = if (tab) DockSpace else 32.dp)) {
                     item { Box(gap) { HeroStage(s, realmCol, header) } }
@@ -340,7 +347,7 @@ fun CultivationScreen(tab: Boolean = false) {
                     }
                     // tải túi lỗi thì nói rõ, đừng hiện "0 món" như thể mất hết đồ
                     if (bagMsg != null) item { Box(pad.band(false, true).padding(bottom = 12.dp)) { Empty(bagMsg) } }
-                    itemsIndexed(rows) { i, (g, row) ->
+                    itemsIndexed(rows, key = { _, r -> r.third }, contentType = { _, r -> if (r.first > 0) 0 else 1 }) { i, (g, row) ->
                         if (g > 0) Row(pad.fillMaxWidth().band(false, false).padding(start = 18.dp, end = 16.dp, top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.size(8.dp).background(gradeColor(g), CircleShape))
                             Text("${GradeNames.getOrElse(g - 1) { "?" }} phẩm", Modifier.padding(start = 8.dp).weight(1f), style = MaterialTheme.typography.labelLarge, color = cs.legible(gradeColor(g)))
@@ -422,7 +429,7 @@ fun CultivationScreen(tab: Boolean = false) {
  * Trận pháp dưới chân: vòng nét đứt chạy quanh, vạch khắc xoay, vòng trong chạy ngược, chín nút = chín tầng (đã qua thì sáng, tầng hiện tại đập nhẹ).
  * Mọi chu kỳ là bội nguyên của vòng 8 giây [t] nên lặp liền mạch; ellipse dẹt 0,24 để ra phối cảnh nhìn từ trên xuống.
  */
-private fun DrawScope.drawFormation(c: Offset, rx: Float, cols: List<Color>, t: Float, lit: Int) {
+private fun DrawScope.drawFormation(c: Offset, rx: Float, cols: List<Color>, glow: Brush, t: Float, lit: Int) {
     val tau = 2f * PI.toFloat()
     val col = cols[0]
     fun k(ph: Float) = flowColor(cols, t, ph)
@@ -432,7 +439,7 @@ private fun DrawScope.drawFormation(c: Offset, rx: Float, cols: List<Color>, t: 
     val ry = rx * .24f
     fun pt(a: Float, k: Float) = Offset(c.x + rx * k * cos(a), c.y + ry * k * sin(a))
     withTransform({ scale(1f, .24f, c) }) {
-        drawCircle(Brush.radialGradient(listOf(col.copy(.34f), col.copy(.1f), Color.Transparent), c, rx * 1.25f), rx * 1.25f, c)
+        drawCircle(glow, rx * 1.25f, c)
     }
     fun ring(k: Float, alpha: Float, w: Float, dash: Float = 0f, dir: Float = 1f) = drawOval(
         sweep ?: SolidColor(col), Offset(c.x - rx * k, c.y - ry * k), Size(rx * k * 2, ry * k * 2), alpha,
@@ -464,21 +471,26 @@ private fun DrawScope.drawFormation(c: Offset, rx: Float, cols: List<Color>, t: 
 @Composable
 private fun AdvanceButton(label: String, enabled: Boolean, ready: Boolean, col: Color, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
-    val tr = rememberInfiniteTransition(label = "adv")
-    val pulse by tr.animateFloat(0f, 1f, infiniteRepeatable(tween(1600, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "p")
-    val sweep by tr.animateFloat(-.4f, 1.4f, infiniteRepeatable(tween(2400, easing = LinearEasing)), label = "s")
+    // chưa đủ tu vi thì không tạo transition: nút xám không cần chạy khung hình
+    val tr = if (ready) rememberInfiniteTransition(label = "adv") else null
+    val pulse = tr?.animateFloat(0f, 1f, infiniteRepeatable(tween(1600, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "p")
+    val sweep = tr?.animateFloat(-.4f, 1.4f, infiniteRepeatable(tween(2400, easing = LinearEasing)), label = "s")
     val fg = if (ready) onColor(col) else cs.onSurfaceVariant
     val fill: Brush = if (ready) Brush.horizontalGradient(listOf(lerp(col, Color.White, .25f), col, lerp(col, Color.Black, .15f))) else SolidColor(cs.onSurface.copy(.06f))
     Box(
         Modifier.padding(top = 14.dp).fillMaxWidth().height(50.dp)
-            .then(if (ready) Modifier.drawBehind {
-                drawRoundRect(col.copy(.18f + .22f * pulse), Offset(-5.dp.toPx(), -3.dp.toPx()), Size(size.width + 10.dp.toPx(), size.height + 6.dp.toPx()), CornerRadius(20.dp.toPx()))
+            .then(if (pulse != null) Modifier.drawBehind {
+                drawRoundRect(col.copy(.18f + .22f * pulse.value), Offset(-5.dp.toPx(), -3.dp.toPx()), Size(size.width + 10.dp.toPx(), size.height + 6.dp.toPx()), CornerRadius(20.dp.toPx()))
             } else Modifier)
             .clip(RoundedCornerShape(16.dp)).background(fill)
-            .then(if (ready) Modifier.drawWithContent {
-                drawContent()
-                val x = sweep * size.width
-                drawRect(Brush.horizontalGradient(listOf(Color.Transparent, Color.White.copy(.4f), Color.Transparent), x - size.width * .2f, x + size.width * .2f))
+            .then(if (sweep != null) Modifier.drawWithCache {
+                // brush cố định theo kích thước, mỗi khung chỉ dịch ngang
+                val b = Brush.horizontalGradient(listOf(Color.Transparent, Color.White.copy(.4f), Color.Transparent), -size.width * .2f, size.width * .2f)
+                onDrawWithContent {
+                    drawContent()
+                    val x = sweep.value * size.width
+                    translate(x) { drawRect(b, Offset(-x, 0f), size) }
+                }
             } else Modifier)
             .clickable(enabled = enabled, onClick = onClick),
         Alignment.Center,
@@ -535,18 +547,29 @@ private fun HeroStage(s: JSONObject, realmCol: Color, header: @Composable () -> 
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             header()
             Box(Modifier.fillMaxWidth().height(280.dp), Alignment.BottomCenter) {
-                Canvas(Modifier.matchParentSize()) {
+                // phần chỉ phụ thuộc kích thước + màu dựng một lần trong cache; mỗi khung chỉ vẽ phần theo t
+                Spacer(Modifier.matchParentSize().drawWithCache {
                     val cx = size.width / 2f
                     val ground = size.height * .92f
                     val ac = Offset(cx, size.height * .55f)
-                    drawCircle(Brush.radialGradient(listOf(aura.copy(.34f), Color.Transparent), ac, size.height * .45f), size.height * .45f, ac)
-                    drawFormation(Offset(cx, size.height * .86f), size.height * .38f, fxColors(Prefs.formColor, Prefs.form2, Prefs.formGrad, aura) ?: listOf(aura), t, if (ascended) 9 else s.optInt("stage", 1))
-                    s.strOrNull("variant")?.let { drawVariantAura(it, Offset(cx, size.height * .52f), size.height * .42f, t, fxColors(Prefs.auraColor, Prefs.aura2, Prefs.auraGrad, VariantColor[it] ?: aura)) }
-                    // bóng đổ mềm dưới chân, co lại khi nhân vật nhún lên
-                    val rx = size.height * .2f * (1f - .08f * sin(t * 4f * PI.toFloat()))
-                    drawOval(Brush.radialGradient(listOf(Color.Black.copy(.35f), Color.Transparent), Offset(cx, ground), rx), Offset(cx - rx, ground - rx * .2f), Size(rx * 2, rx * .4f))
-                    drawRealmScene(realm, ascended, qi, aura, t)
-                }
+                    val auraGlow = Brush.radialGradient(listOf(aura.copy(.34f), Color.Transparent), ac, size.height * .45f)
+                    val fc = Offset(cx, size.height * .86f)
+                    val frx = size.height * .38f
+                    val formCols = fxColors(Prefs.formColor, Prefs.form2, Prefs.formGrad, aura) ?: listOf(aura)
+                    val formGlow = formCols[0].let { col -> Brush.radialGradient(listOf(col.copy(.34f), col.copy(.1f), Color.Transparent), fc, frx * 1.25f) }
+                    val lit = if (ascended) 9 else s.optInt("stage", 1)
+                    val variant = s.strOrNull("variant")
+                    val variantCols = variant?.let { fxColors(Prefs.auraColor, Prefs.aura2, Prefs.auraGrad, VariantColor[it] ?: aura) }
+                    onDrawBehind {
+                        drawCircle(auraGlow, size.height * .45f, ac)
+                        drawFormation(fc, frx, formCols, formGlow, t, lit)
+                        variant?.let { drawVariantAura(it, Offset(cx, size.height * .52f), size.height * .42f, t, variantCols) }
+                        // bóng đổ mềm dưới chân, co lại khi nhân vật nhún lên
+                        val rx = size.height * .2f * (1f - .08f * sin(t * 4f * PI.toFloat()))
+                        drawOval(Brush.radialGradient(listOf(Color.Black.copy(.35f), Color.Transparent), Offset(cx, ground), rx), Offset(cx - rx, ground - rx * .2f), Size(rx * 2, rx * .4f))
+                        drawRealmScene(realm, ascended, qi, aura, t)
+                    }
+                })
                 orbitLayer(front = false)
                 Box(Modifier.padding(bottom = 16.dp).graphicsLayer { translationY = sin(t * 4f * PI.toFloat()) * 5.dp.toPx() }, Alignment.Center) {
                     s.strOrNull("halo_worn")?.let { h -> AsyncImage("file:///android_asset/cult_halo/$h.webp", null, Modifier.size(250.dp), contentScale = ContentScale.Fit) }
@@ -614,10 +637,13 @@ private fun RealmCard(s: JSONObject, exp: Double, req: Double, rate: Double, rea
         Box(Modifier.padding(top = 10.dp).fillMaxWidth().height(12.dp).clip(CircleShape).background(cs.onSurface.copy(.1f))) {
             Box(
                 Modifier.fillMaxWidth(frac.coerceAtLeast(.03f)).fillMaxHeight().clip(CircleShape).background(Brush.horizontalGradient(listOf(realmCol.copy(.7f), realmCol)))
-                    .drawWithContent {
-                        drawContent()
-                        val x = sheen * size.width
-                        drawRect(Brush.horizontalGradient(listOf(Color.Transparent, Color.White.copy(.55f), Color.Transparent), x - size.width * .3f, x + size.width * .3f))
+                    .drawWithCache {
+                        val b = Brush.horizontalGradient(listOf(Color.Transparent, Color.White.copy(.55f), Color.Transparent), -size.width * .3f, size.width * .3f)
+                        onDrawWithContent {
+                            drawContent()
+                            val x = sheen * size.width
+                            translate(x) { drawRect(b, Offset(-x, 0f), size) }
+                        }
                     },
             )
         }

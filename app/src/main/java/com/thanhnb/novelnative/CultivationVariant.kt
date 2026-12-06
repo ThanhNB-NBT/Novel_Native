@@ -33,6 +33,9 @@ internal fun flowColor(cols: List<Color>, t: Float, ph: Float = 0f): Color {
     return lerp(cols[i], cols[(i + 1) % cols.size], u - floor(u))
 }
 
+// Path tạm cho tia sét: vẽ tuần tự trên luồng chính nên dùng lại mỗi khung
+private val BoltPath = Path()
+
 private fun hash(i: Int) = (sin(i * 12.9898f) * 43758.547f).let { it - floor(it) }
 
 /**
@@ -62,7 +65,7 @@ internal fun DrawScope.drawVariantAura(v: String, c: Offset, r: Float, t: Float,
                 val seed = frame * 7 + k * 131
                 if (hash(seed) < .55f) {
                     val a0 = hash(seed + 1) * TAU
-                    val path = Path()
+                    val path = BoltPath.apply { rewind() }
                     var p = Offset(c.x + cos(a0) * r * .35f, c.y + sin(a0) * r * .35f)
                     path.moveTo(p.x, p.y)
                     repeat(6) { s ->

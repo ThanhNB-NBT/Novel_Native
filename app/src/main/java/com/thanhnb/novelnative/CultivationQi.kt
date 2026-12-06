@@ -53,6 +53,7 @@ import kotlin.math.atan2
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.exp
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
@@ -65,9 +66,17 @@ import kotlin.random.Random
 private val Tilts = floatArrayOf(-.34f, .27f, -.12f, .42f, -.5f)
 private val Heights = floatArrayOf(-24f, 8f, -6f, 24f, -40f)
 
+// mảng/Path tạm cho dải linh khí: vẽ tuần tự trên luồng chính nên dùng lại mỗi khung, khỏi cấp phát
+private const val RibN = 32
+private val RibX = FloatArray(RibN + 1)
+private val RibY = FloatArray(RibN + 1)
+private val RibDepth = FloatArray(RibN + 1)
+private val RibWid = FloatArray(RibN + 1)
+private val RibPath = Path()
+
 private fun Canvas.bloomDot(x: Float, y: Float, r: Float, col: Int, a: Float, add: Boolean = true) {
-    drawCircle(x, y, r * 4, pt(add = add, shader = radial(x, y, r * 4, intArrayOf(col.a(.5f * a), col.a(0f)))))
-    drawCircle(x, y, r, pt(add = add, color = WHITE.a(.95f * a)))
+    drawCircle(x, y, r * 4, ptNow(add = add, shader = radial(x, y, r * 4, intArrayOf(col.a(.5f * a), col.a(0f)))))
+    drawCircle(x, y, r, ptNow(add = add, color = WHITE.a(.95f * a)))
 }
 
 /**
@@ -78,7 +87,7 @@ private fun Canvas.bloomDot(x: Float, y: Float, r: Float, col: Int, a: Float, ad
 internal fun Canvas.qiRibbons(cx: Float, cy: Float, colors: List<Int>, time: Float, front: Boolean, scale: Float, intro: Float, width: Float, additive: Boolean = true) {
     val e = EaseOutCubic.at(intro)
     if (e <= .001f) return
-    val samples = 32
+    val samples = RibN
     val span = 2.4f
     colors.forEachIndexed { i, col ->
         val tilt = Tilts[i % 5]
@@ -89,50 +98,57 @@ internal fun Canvas.qiRibbons(cx: Float, cy: Float, colors: List<Int>, time: Flo
         val head = time * TAU * (.55f + .1f * (i % 3)) * dir + i * TAU / colors.size
         val ct = cos(tilt)
         val st = sin(tilt)
-        val pts = ArrayList<Offset>(samples + 1)
-        val depth = FloatArray(samples + 1)
-        val wid = FloatArray(samples + 1)
+        val px = RibX
+        val py = RibY
+        val depth = RibDepth
+        val wid = RibWid
         for (k in 0..samples) {
             val u = k.toFloat() / samples
             val a = head - dir * span * u
             val x = cos(a) * rx
             val y = sin(a) * ry
-            pts += Offset(cx + x * ct - y * st, cy + x * st + y * ct + dy)
+            px[k] = cx + x * ct - y * st
+            py[k] = cy + x * st + y * ct + dy
             depth[k] = sin(a)
             wid[k] = width * scale * (1 - u).pow(.65f) * (.7f + .3f * depth[k]) + .4f
         }
-        val len = (pts[0] - pts[samples]).getDistance()
+        val len = hypot(px[0] - px[samples], py[0] - py[samples])
         var k0 = 0
         while (k0 < samples) {
             if ((depth[k0] > 0) != front) { k0++; continue }
             var k1 = k0
             while (k1 < samples && (depth[k1 + 1] > 0) == front) k1++
             val end = min(k1 + 1, samples)
-            if (end > k0) ribbonRun(pts, wid, k0, end, col, e, pts[0], len, additive)
+            if (end > k0) ribbonRun(px, py, wid, k0, end, col, e, px[0], py[0], len, additive)
             k0 = end
         }
-        if ((depth[0] > 0) == front) bloomDot(pts[0].x, pts[0].y, 2.2f * scale, col, e, additive)
+        if ((depth[0] > 0) == front) bloomDot(px[0], py[0], 2.2f * scale, col, e, additive)
     }
 }
 
-private fun Canvas.ribbonRun(pts: List<Offset>, wid: FloatArray, a: Int, b: Int, col: Int, alpha: Float, head: Offset, len: Float, add: Boolean) {
-    fun poly(wk: Float): Path {
-        val left = ArrayList<Offset>()
-        val right = ArrayList<Offset>()
-        for (k in a..b) {
-            var t = pts[min(k + 1, pts.size - 1)] - pts[max(k - 1, 0)]
-            val l = t.getDistance()
-            t = if (l > 0) t / l else Offset(1f, 0f)
-            val nrm = Offset(-t.y, t.x) * (wid[k] * wk / 2)
-            left += pts[k] + nrm
-            right += pts[k] - nrm
-        }
-        return Path().poly(left + right.reversed(), close = true)
+private fun Canvas.ribbonRun(px: FloatArray, py: FloatArray, wid: FloatArray, a: Int, b: Int, col: Int, alpha: Float, hx: Float, hy: Float, len: Float, add: Boolean) {
+    val n = px.size
+    // mép trái đi a→b rồi mép phải quay b→a (lệch ± pháp tuyến), khép thành dải
+    fun edge(p: Path, k: Int, half: Float, first: Boolean) {
+        var tx = px[min(k + 1, n - 1)] - px[max(k - 1, 0)]
+        var ty = py[min(k + 1, n - 1)] - py[max(k - 1, 0)]
+        val l = hypot(tx, ty)
+        if (l > 0) { tx /= l; ty /= l } else { tx = 1f; ty = 0f }
+        val h = wid[k] * half
+        if (first) p.moveTo(px[k] - ty * h, py[k] + tx * h) else p.lineTo(px[k] - ty * h, py[k] + tx * h)
     }
-    fun fade(c0: Int, a0: Float) = radial(head.x, head.y, max(len, 1f), intArrayOf(c0.a(a0), c0.a(a0 * .5f), c0.a(0f)), floatArrayOf(0f, .55f, 1f))
-    drawPath(poly(2.6f), pt(add = add, shader = fade(col, (if (add) .45f else .32f) * alpha), blur = 4f))
-    drawPath(poly(1f), pt(add = add, shader = fade(col, (if (add) .55f else .8f) * alpha)))
-    drawPath(poly(.32f), pt(add = add, shader = fade(mix(col, WHITE, if (add) .4f else .75f), (if (add) .6f else .95f) * alpha)))
+    fun poly(wk: Float): Path {
+        val p = RibPath
+        p.rewind()
+        for (k in a..b) edge(p, k, wk / 2, k == a)
+        for (k in b downTo a) edge(p, k, -wk / 2, false)
+        p.close()
+        return p
+    }
+    fun fade(c0: Int, a0: Float) = radial(hx, hy, max(len, 1f), intArrayOf(c0.a(a0), c0.a(a0 * .5f), c0.a(0f)), floatArrayOf(0f, .55f, 1f))
+    drawPath(poly(2.6f), ptNow(add = add, shader = fade(col, (if (add) .45f else .32f) * alpha), blur = 4f))
+    drawPath(poly(1f), ptNow(add = add, shader = fade(col, (if (add) .55f else .8f) * alpha)))
+    drawPath(poly(.32f), ptNow(add = add, shader = fade(mix(col, WHITE, if (add) .4f else .75f), (if (add) .6f else .95f) * alpha)))
 }
 
 // ---------------- đồ bay quanh người (weaponOrbit / phapbaoOrbit bên Flutter) ----------------
@@ -177,7 +193,7 @@ internal fun Canvas.orbitTail(orbit: (Float, Offset) -> Pair<Offset, Boolean>, t
     if (orbit(t, c).second != front) return
     for (k in 6 downTo 1) {
         val q = orbit(t - k * .013f, c).first
-        drawCircle(q.x, q.y, (2.4f - k * .28f) * scale, pt(color = color.a(.30f * (1 - k / 7f))))
+        drawCircle(q.x, q.y, (2.4f - k * .28f) * scale, ptNow(color = color.a(.30f * (1 - k / 7f))))
     }
 }
 
@@ -191,9 +207,9 @@ private fun Canvas.runeCircle(cx: Float, cy: Float, radius: Float, color: Int, t
     save()
     translate(cx, cy)
     scale(1f, .34f)
-    drawCircle(0f, 0f, r * 1.2f, pt(add = true, shader = radial(0f, 0f, r * 1.2f, intArrayOf(color.a(.4f * a), color.a(.12f * a), color.a(0f)), floatArrayOf(0f, .7f, 1f))))
-    val haze = { w: Float -> pt(add = true, stroke = w * 3, color = color.a(.35f * a), blur = 3f) }
-    val sharp = { w: Float -> pt(add = true, stroke = w, round = true, color = hot.a(.9f * a)) }
+    drawCircle(0f, 0f, r * 1.2f, ptNow(add = true, shader = radial(0f, 0f, r * 1.2f, intArrayOf(color.a(.4f * a), color.a(.12f * a), color.a(0f)), floatArrayOf(0f, .7f, 1f))))
+    val haze = { w: Float -> ptNow(add = true, stroke = w * 3, color = color.a(.35f * a), blur = 3f) }
+    val sharp = { w: Float -> ptNow(add = true, stroke = w, round = true, color = hot.a(.9f * a)) }
     fun ring(rr: Float, w: Float) { drawCircle(0f, 0f, rr, haze(w)); drawCircle(0f, 0f, rr, sharp(w)) }
     ring(r, 1.8f); ring(r * .84f, 1f); ring(r * .46f, 1f)
     save()
@@ -281,17 +297,18 @@ internal fun Canvas.tammaSmoke(W: Float, H: Float, t: Float, subdued: Boolean) {
     val s = min(W, H)
     val color = if (subdued) 0xFF8B5CF6.toInt() else 0xFFE03131.toInt()
     val pulse = .5f + .5f * sin(t * PIf * 4)
-    drawCircle(cx, cy, s * (.18f + pulse * .025f), pt(shader = radial(cx, cy, s * .23f, intArrayOf(color.a(.19f), CLEAR))))
+    drawCircle(cx, cy, s * (.18f + pulse * .025f), ptNow(shader = radial(cx, cy, s * .23f, intArrayOf(color.a(.19f), CLEAR))))
     for (i in 0 until 6) {
         val a = i * TAU / 6 + t * (if (subdued) 1.1f else 2f)
         val sx = cx + cos(a) * s * .26f
         val sy = cy + sin(a) * .45f * s * .26f
         val ex = cx + cos(a + 1.7f) * s * .10f
         val ey = cy + sin(a + 1.7f) * .52f * s * .10f
-        drawPath(Path().apply {
+        drawPath(RibPath.apply {
+            rewind()
             moveTo(sx, sy)
             cubicTo(sx - sin(a) * s * .16f, sy + cos(a) * s * .12f, ex + cos(a) * s * .13f, ey - sin(a) * s * .10f, ex, ey)
-        }, pt(stroke = 1.4f + (i % 2), round = true, blur = 3f, color = color.a(.22f + pulse * .18f)))
+        }, ptNow(stroke = 1.4f + (i % 2), round = true, blur = 3f, color = color.a(.22f + pulse * .18f)))
     }
 }
 
@@ -304,5 +321,5 @@ internal fun Canvas.tammaVolume(sh: RuntimeShader, cx: Float, cy: Float, radius:
     sh.setFloatUniform("uWin", if (win) 1f else 0f)
     sh.setFloatUniform("uFront", if (front) 1f else 0f)
     val b = radius * 1.5f
-    drawRect(cx - b, cy - b, cx + b, cy + b, pt(shader = sh))
+    drawRect(cx - b, cy - b, cx + b, cy + b, ptNow(shader = sh))
 }
