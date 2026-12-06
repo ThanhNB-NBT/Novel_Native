@@ -33,7 +33,7 @@ if (!sherpaAar.exists()) {
 
 android {
     namespace = "com.thanhnb.novelnative"
-    compileSdk = 37
+    compileSdk { version = release(37) { minorApiLevel = 1 } } // Compose 1.13 đòi biên dịch trên 37.1
 
     defaultConfig {
         applicationId = "com.thanhnb.novelnative"
