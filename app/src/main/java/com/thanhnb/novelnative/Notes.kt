@@ -38,6 +38,9 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.util.concurrent.Executors
+import android.os.Handler
+import android.os.Looper
 
 /** Một đoạn đã lưu: giữ nguyên văn đoạn để vẫn hiện đúng khi bản dịch chương đổi. */
 data class SavedNote(val novelId: Int, val title: String, val chapter: Int, val idx: Int, val text: String, val note: String, val at: Long)
@@ -51,49 +54,67 @@ object Notes {
 
     private fun file(ctx: Context) = File(ctx.filesDir, "notes.json")
 
-    /** Danh sách là state của Compose nên màn nào đọc nó đều tự vẽ lại khi lưu/xoá. */
-    fun all(ctx: Context): List<SavedNote> {
-        if (!loaded) {
-            loaded = true
-            runCatching {
-                val a = JSONArray(file(ctx).takeIf { it.exists() }?.readText() ?: "[]")
-                for (i in 0 until a.length()) a.getJSONObject(i).let {
-                    items += SavedNote(it.getInt("n"), it.optString("t"), it.getInt("c"), it.getInt("i"), it.optString("x"), it.optString("m"), it.optLong("at"))
-                }
+    private val main = Handler(Looper.getMainLooper())
+    private val writer = Executors.newSingleThreadExecutor() // một luồng: các lần ghi giữ đúng thứ tự
+
+    private fun read(ctx: Context): List<SavedNote> = buildList {
+        runCatching {
+            val a = JSONArray(file(ctx).takeIf { it.exists() }?.readText() ?: "[]")
+            for (i in 0 until a.length()) a.getJSONObject(i).let {
+                add(SavedNote(it.getInt("n"), it.optString("t"), it.getInt("c"), it.getInt("i"), it.optString("x"), it.optString("m"), it.optLong("at")))
             }
         }
+    }
+
+    /** Đọc file trên luồng nền lúc mở app (như HanViet); all() trên Main chỉ tự đọc nếu bị gọi trước khi nạp xong. */
+    fun preload(ctx: Context) {
+        val app = ctx.applicationContext
+        writer.execute { val l = read(app); main.post { if (!loaded) { loaded = true; items += l } } }
+    }
+
+    /** Danh sách là state của Compose nên màn nào đọc nó đều tự vẽ lại khi lưu/xoá. Chỉ gọi trên Main. */
+    fun all(ctx: Context): List<SavedNote> {
+        if (!loaded) { loaded = true; items += read(ctx) }
         return items
     }
 
     fun find(ctx: Context, novelId: Int, chapter: Int, idx: Int) = all(ctx).firstOrNull { it.novelId == novelId && it.chapter == chapter && it.idx == idx }
 
-    /** Thêm hoặc cập nhật theo (truyện, chương, đoạn). Trả về lời báo lỗi, null = xong. */
-    fun put(ctx: Context, e: SavedNote): String? {
+    /** Thêm hoặc cập nhật theo (truyện, chương, đoạn). Trả về lời báo lỗi, null = xong; ghi đĩa lỗi thì hoàn lại và báo qua [onErr]. */
+    fun put(ctx: Context, e: SavedNote, onErr: (String) -> Unit = {}): String? {
         val list = all(ctx)
         val at = list.indexOfFirst { it.novelId == e.novelId && it.chapter == e.chapter && it.idx == e.idx }
         if (at < 0 && list.size >= MAX_ITEMS) return "Đã đủ $MAX_ITEMS mục, hãy xoá bớt ở màn Ghi chú"
         val prev = items.toList()
         val n = e.copy(note = e.note.take(MAX_NOTE))
         if (at < 0) items.add(0, n) else items[at] = n
-        return save(ctx)?.also { items.clear(); items.addAll(prev) }
+        save(ctx, prev, onErr)
+        return null
     }
 
     fun remove(ctx: Context, e: SavedNote) {
         all(ctx)
         val prev = items.toList()
         items.removeAll { it.novelId == e.novelId && it.chapter == e.chapter && it.idx == e.idx }
-        save(ctx)?.also { items.clear(); items.addAll(prev) }
+        save(ctx, prev) {}
     }
 
-    // ghi file tạm rồi đổi tên: mất điện giữa chừng vẫn còn bản cũ nguyên vẹn
-    private fun save(ctx: Context): String? = runCatching {
-        val a = JSONArray()
-        items.forEach { a.put(JSONObject().put("n", it.novelId).put("t", it.title).put("c", it.chapter).put("i", it.idx).put("x", it.text).put("m", it.note).put("at", it.at)) }
+    // ghi bản chụp trên luồng nền; ghi file tạm rồi đổi tên: mất điện giữa chừng vẫn còn bản cũ nguyên vẹn
+    private fun save(ctx: Context, prev: List<SavedNote>, onErr: (String) -> Unit) {
+        val snap = items.toList()
         val f = file(ctx)
-        val tmp = File(f.parentFile, "notes.json.tmp")
-        tmp.writeText(a.toString())
-        check(tmp.renameTo(f))
-    }.exceptionOrNull()?.let { "Không ghi được ghi chú vào máy" }
+        writer.execute {
+            val ok = runCatching {
+                val a = JSONArray()
+                snap.forEach { a.put(JSONObject().put("n", it.novelId).put("t", it.title).put("c", it.chapter).put("i", it.idx).put("x", it.text).put("m", it.note).put("at", it.at)) }
+                val tmp = File(f.parentFile, "notes.json.tmp")
+                tmp.writeText(a.toString())
+                check(tmp.renameTo(f))
+            }.isSuccess
+            // hoàn lại chỉ khi chưa có thay đổi mới hơn đè lên
+            if (!ok) main.post { if (items.toList() == snap) { items.clear(); items.addAll(prev) }; onErr("Không ghi được ghi chú vào máy") }
+        }
+    }
 }
 
 /** Menu giữ-lâu một đoạn: sửa bản dịch · lưu/bỏ lưu trích dẫn · ghi chú · chia sẻ ảnh. [onEdit] mở form sửa bản dịch sẵn có. */
@@ -108,7 +129,7 @@ fun ParaSheet(novelId: Int, title: String, chapter: Int, idx: Int, text: String,
     // từ dưới ngón tay lúc nhấn giữ (cả cụm tên riêng) — hiện to ở đầu sheet, tô trong đoạn trích
     val word = if (hit >= 0) WordBounds.selectAt(text, hit) else null
     fun save(note: String, msg: String) {
-        val err = Notes.put(ctx, SavedNote(novelId, title, chapter, idx, text, note, cur?.at ?: System.currentTimeMillis()))
+        val err = Notes.put(ctx, SavedNote(novelId, title, chapter, idx, text, note, cur?.at ?: System.currentTimeMillis()), toast)
         toast(err ?: msg); close()
     }
     ModalBottomSheet(close, containerColor = cs.card) {
@@ -172,8 +193,8 @@ fun NotesScreen() {
             if (groups.isEmpty()) Empty("Chưa có gì được lưu.\nGiữ lâu một đoạn khi đọc để lưu.")
             else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 groups.forEach { g ->
-                    item(key = "h${g[0].novelId}") { Eyebrow(g[0].title, Modifier.padding(start = 4.dp, top = 8.dp)) }
-                    items(g.sortedBy { it.chapter * 10000 + it.idx }, key = { "${it.novelId}:${it.chapter}:${it.idx}" }) { n ->
+                    item(key = "h${g[0].novelId}", contentType = "h") { Eyebrow(g[0].title, Modifier.padding(start = 4.dp, top = 8.dp)) }
+                    items(g.sortedBy { it.chapter * 10000 + it.idx }, key = { "${it.novelId}:${it.chapter}:${it.idx}" }, contentType = { "n" }) { n ->
                         PaperCard(onClick = { Nav.push(Screen.Read(n.novelId, n.title, n.chapter)) }) {
                             Row(Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {

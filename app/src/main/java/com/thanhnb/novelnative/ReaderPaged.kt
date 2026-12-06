@@ -113,7 +113,7 @@ import kotlin.math.roundToInt
 internal fun PagedChapter(
     c: Chapter, st: Style, body: TextStyle, title: TextStyle, terms: List<String>, fg: Color, insets: WindowInsets,
     turn: PageTurn, startPct: () -> Float, onPct: (Float) -> Unit, go: (Int) -> Unit, prev: Chapter?, next: Chapter?,
-    hl: Int, onEdit: (String, Int) -> Unit, gift: (@Composable () -> Unit)?, tap: () -> Unit,
+    hl: () -> Int, onEdit: (String, Int) -> Unit, gift: (@Composable () -> Unit)?, tap: () -> Unit,
 ) = BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(insets)) {
     val m = rememberTextMeasurer()
     val d = LocalDensity.current
@@ -121,11 +121,15 @@ internal fun PagedChapter(
     val w = constraints.maxWidth - with(d) { st.margin.dp.roundToPx() } * 2
     val h = constraints.maxHeight - with(d) { 20.dp.toPx() } - 4f
     val gap = with(d) { 18.dp.toPx() }
-    val pages = remember(c.paragraphs, body, title, w, h) { chapterPages(m, c, title, body, w, h, gap) }
     // Chương trước phải đo cả chương mới biết trang cuối → đo ngầm bằng TextMeasurer riêng (cái dùng chung không an toàn
     // đa luồng). Chưa đo xong thì trang đầu vẫn là trang đệm "Chương trước"; đo lệch với lúc mở thật thì mối nối giật.
     val resolver = LocalFontFamilyResolver.current
     val dir = LocalLayoutDirection.current
+    // chương này cũng đo ngầm (đo cả chương trên Main làm khựng lúc mở/đổi kiểu chữ); đổi kiểu chữ thì giữ trang cũ tới khi đo xong
+    val measured by produceState<List<String>?>(null, c.paragraphs, body, title, w, h) {
+        value = withContext(Dispatchers.Default) { chapterPages(TextMeasurer(resolver, d, dir), c, title, body, w, h, gap) }
+    }
+    val pages = measured ?: return@BoxWithConstraints
     val prevPages by produceState<List<String>?>(null, prev, body, title, w, h) {
         value = null
         value = prev?.let { withContext(Dispatchers.Default) { chapterPages(TextMeasurer(resolver, d, dir), it, title, body, w, h, gap) } }
@@ -150,15 +154,21 @@ internal fun PagedChapter(
     // Trang là các lát liên tiếp của văn bản nối ("\n\n" giữa đoạn) → tính vùng từng trang/đoạn để tô nền đoạn đang nghe
     val joined = remember(c.paragraphs) { c.paragraphs.joinToString("\n\n") }
     val pageStart = remember(pages, joined) { var from = 0; pages.map { p -> joined.indexOf(p, from).also { if (it >= 0) from = it + p.length } } }
-    val hlRange = remember(hl, c.paragraphs) {
-        if (hl !in c.paragraphs.indices) null
-        else (0 until hl).sumOf { c.paragraphs[it].length + 2 }.let { it until it + c.paragraphs[hl].length }
+    // derivedStateOf: TTS sang đoạn chỉ dựng lại trang đang hiện, không cả PagedChapter
+    val hlRange by remember(c.paragraphs) {
+        derivedStateOf {
+            val i = hl()
+            if (i !in c.paragraphs.indices) null
+            else (0 until i).sumOf { c.paragraphs[it].length + 2 }.let { it until it + c.paragraphs[i].length }
+        }
     }
-    LaunchedEffect(hl, pages) { // đoạn đang đọc không còn trên trang hiện tại → lật tới trang đầu của đoạn
-        val r = hlRange ?: return@LaunchedEffect
-        fun overlaps(i: Int) = pageStart[i] >= 0 && pageStart[i] <= r.last && pageStart[i] + pages[i].length > r.first
-        if (pager.currentPage - lead in pages.indices && overlaps(pager.currentPage - lead)) return@LaunchedEffect
-        pages.indices.firstOrNull(::overlaps)?.let { pager.animateScrollToPage(lead + it) }
+    LaunchedEffect(pages) { // đoạn đang đọc không còn trên trang hiện tại → lật tới trang đầu của đoạn
+        snapshotFlow { hlRange }.collectLatest { r ->
+            if (r == null) return@collectLatest
+            fun overlaps(i: Int) = pageStart[i] >= 0 && pageStart[i] <= r.last && pageStart[i] + pages[i].length > r.first
+            if (pager.currentPage - lead in pages.indices && overlaps(pager.currentPage - lead)) return@collectLatest
+            pages.indices.firstOrNull(::overlaps)?.let { pager.animateScrollToPage(lead + it) }
+        }
     }
     SideEffect { turn.f = { dir -> pager.animateScrollToPage((pager.currentPage + dir).coerceIn(0, total - 1)) } }
     HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1) { i ->
@@ -184,10 +194,11 @@ internal fun PagedChapter(
                 }
                 val pageText = pages[i - lead]
                 var lay by remember(pageText) { mutableStateOf<TextLayoutResult?>(null) }
+                val ps = pageStart.getOrElse(i - lead) { -1 }
+                val r = hlRange
                 Text(
-                    marked(pageText, terms).let { m ->
-                        val ps = pageStart.getOrElse(i - lead) { -1 }
-                        val r = hlRange
+                    remember(pageText, terms, r, ps, fg) {
+                        val m = marked(pageText, terms)
                         if (r == null || ps < 0) m else buildAnnotatedString {
                             append(m)
                             val a = (r.first - ps).coerceIn(0, m.length)
@@ -238,7 +249,7 @@ private fun PageText(text: String, heading: String?, terms: List<String>, body: 
         Text(heading, style = title)
         Spacer(Modifier.height(18.dp))
     }
-    Text(marked(text, terms), style = body)
+    Text(remember(text, terms) { marked(text, terms) }, style = body)
 }
 
 /** Các trang của một chương; [head] = chỉ cần trang đầu nên đo phần đầu văn bản cho nhanh (trang đầu không phụ thuộc phần sau). */

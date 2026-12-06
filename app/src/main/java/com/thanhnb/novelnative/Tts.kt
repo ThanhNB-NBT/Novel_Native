@@ -184,13 +184,20 @@ object TtsPlayer {
             tts = t
         }
         val t = tts!!
-        val v = t.voices?.firstOrNull { it.name == saved && it.locale.language == "vi" }
-        if (v != null) { t.voice = v; voice = v.name; return null }
-        if (t.setLanguage(Locale("vi", "VN")) < TextToSpeech.LANG_AVAILABLE) {
+        // voices/setLanguage là Binder đồng bộ, lần đầu hàng trăm ms → khỏi chặn Main lúc bấm nghe; false = máy thiếu giọng Việt
+        val (name, ok) = withContext(Dispatchers.IO) {
+            val v = t.voices?.firstOrNull { it.name == saved && it.locale.language == "vi" }
+            when {
+                v != null -> { t.voice = v; v.name to true }
+                t.setLanguage(Locale("vi", "VN")) < TextToSpeech.LANG_AVAILABLE -> null to false
+                else -> t.voice?.name to true
+            }
+        }
+        if (!ok) {
             OfflineVoice.firstReady()?.let { voice = it; return null }
             return "Máy chưa có giọng tiếng Việt — hãy tải Giọng Gác Truyện (offline) ở nút Giọng đọc"
         }
-        voice = t.voice?.name
+        voice = name
         return null
     }
 
@@ -428,7 +435,7 @@ fun TtsBar(fg: Color, bg: Color, openSheet: () -> Unit) {
 @Composable
 fun TtsSheet() {
     val cs = MaterialTheme.colorScheme
-    val voices = remember { TtsPlayer.voices() }
+    val voices by produceState<List<TtsPlayer.VoiceInfo>?>(null) { value = withContext(Dispatchers.IO) { TtsPlayer.voices() } } // Binder đồng bộ, khỏi chặn Main
     val ctx = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(Unit) { OfflineVoice.check(ctx) }
     Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp, 0.dp, 20.dp, 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -443,10 +450,11 @@ fun TtsSheet() {
         }
         OfflineVoice.packs.forEach { p -> OfflinePack(p) }
         OfflineVoice.error?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = cs.error) }
-        if (voices.isEmpty()) Text(
+        val vs = voices
+        if (vs?.isEmpty() == true) Text(
             "Máy chưa có giọng tiếng Việt riêng — dùng Giọng Gác Truyện ở trên.",
             style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant,
-        ) else voices.forEach { v ->
+        ) else vs?.forEach { v ->
             Row(Modifier.fillMaxWidth().clickable { TtsPlayer.pick(v.name) }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 RadioButton(TtsPlayer.voice == v.name, { TtsPlayer.pick(v.name) })
                 Column(Modifier.weight(1f)) {

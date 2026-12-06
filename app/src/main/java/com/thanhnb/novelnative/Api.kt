@@ -113,6 +113,8 @@ object Prefs {
         auraGrad = sp.getInt("aura_grad", 0)
         formGrad = sp.getInt("form_grad", 0)
         notifSeenAt = sp.getString("notify_seen_at", null) ?: Instant.now().toString().also { setSeen(it) }
+        rp = c.getSharedPreferences("reading_pct", Context.MODE_PRIVATE)
+        if (!sp.getBoolean("pct_moved", false)) movePercents()
     }
 
     fun setTheme(m: Int) { themeMode = m; sp.edit().putInt("theme_mode", m).apply() }
@@ -124,15 +126,32 @@ object Prefs {
     }
     fun setSeen(at: String) { notifSeenAt = at; sp.edit().putString("notify_seen_at", at).apply() }
 
-    // Cùng khoá với app Flutter (rp_<novel>_<chương>) cho dễ đối chiếu.
-    fun percent(novel: Int, ch: Int) = sp.getFloat("rp_${novel}_$ch", 0f)
-    fun setPercent(novel: Int, ch: Int, p: Float) = sp.edit().putFloat("rp_${novel}_$ch", p.coerceIn(0f, 1f)).apply()
+    // % đọc trong chương: prefs riêng, mỗi truyện chỉ giữ chương gần nhất (c_<truyện>, p_<truyện>) → "app" không phình theo số chương đã đọc
+    private lateinit var rp: SharedPreferences
+    fun percent(novel: Int, ch: Int) = if (rp.getInt("c_$novel", 0) == ch) rp.getFloat("p_$novel", 0f) else 0f
+    fun setPercent(novel: Int, ch: Int, p: Float) = rp.edit().putInt("c_$novel", ch).putFloat("p_$novel", p.coerceIn(0f, 1f)).apply()
+    fun dropPercent(novel: Int) = rp.edit().remove("c_$novel").remove("p_$novel").apply()
+
+    /** Một lần: chuyển khoá rp_<truyện>_<chương> cũ (khoá Flutter) từ "app" sang prefs riêng rồi xoá khỏi "app". */
+    private fun movePercents() {
+        val old = sp.all.filterKeys { it.startsWith("rp_") }
+        rp.edit().apply { pickRp(old) { sp.getInt("last_$it", 0) }.forEach { (n, cp) -> putInt("c_$n", cp.first).putFloat("p_$n", cp.second) } }.apply()
+        sp.edit().apply { old.keys.forEach(::remove) }.putBoolean("pct_moved", true).apply()
+    }
 
 
     var dismissed: Set<String>
         get() = sp.getStringSet("notify_dismissed", emptySet())!!
         set(v) = sp.edit().putStringSet("notify_dismissed", v).apply()
 }
+
+/** Khoá rp_<truyện>_<chương> cũ → mỗi truyện một (chương, %): chương đang đọc ([last]) nếu có, không thì chương lớn nhất. */
+internal fun pickRp(old: Map<String, Any?>, last: (Int) -> Int): Map<Int, Pair<Int, Float>> = old.mapNotNull { (k, v) ->
+    val parts = k.removePrefix("rp_").split('_')
+    val n = parts.getOrNull(0)?.toIntOrNull()
+    val ch = parts.getOrNull(1)?.toIntOrNull()
+    if (parts.size != 2 || n == null || ch == null || v !is Float) null else Triple(n, ch, v)
+}.groupBy { it.first }.mapValues { (n, l) -> (l.firstOrNull { it.second == last(n) } ?: l.maxBy { it.second }).let { it.second to it.third } }
 
 data class User(val id: String, val email: String)
 
@@ -268,7 +287,8 @@ object Api {
             } finally { stop?.dispose() }
         }
 
-    internal suspend fun get(path: String) = JSONArray(raw("GET", "rest/v1/$path"))
+    // parse trong IO: nơi gọi thường ở Main, mục lục/chương có thể vài trăm KB
+    internal suspend fun get(path: String) = raw("GET", "rest/v1/$path").let { withContext(Dispatchers.IO) { JSONArray(it) } }
     internal suspend fun rpc(name: String, vararg params: Pair<String, Any?>) = raw("POST", "rest/v1/rpc/$name", JSONObject(mapOf(*params)))
     private suspend fun insert(table: String, row: Map<String, Any?>, upsert: Boolean = false) = raw(
         "POST", "rest/v1/$table", JSONObject(row),
@@ -430,7 +450,7 @@ object Api {
         Offline.toc(novelId).ifEmpty { throw e }
     }
 
-    private suspend fun tocOnline(novelId: Int): List<ChapterRef> {
+    private suspend fun tocOnline(novelId: Int): List<ChapterRef> = withContext(Dispatchers.IO) { // parse + dựng ChapterRef khỏi Main
         val q = "chapters?select=chapter_index,title_vi,title_zh,translation_status&novel_id=eq.$novelId&order=chapter_index.asc&limit=1000&offset="
         fun refs(a: JSONArray) = a.objs().map {
             val i = it.getInt("chapter_index")
@@ -439,7 +459,7 @@ object Api {
         // Trang đầu kèm count=exact (Content-Range "0-999/3149") → các trang sau tải song song: truyện 3000 chương 1 vòng mạng thay vì 4 vòng nối tiếp
         val h = mutableMapOf<String, String>()
         val all = refs(JSONArray(raw("GET", "rest/v1/${q}0", prefer = "count=exact", headerOut = h))).toMutableList()
-        if (all.size < 1000) return all
+        if (all.size < 1000) return@withContext all
         val total = h["range"]?.substringAfter('/')?.toIntOrNull() ?: 0
         coroutineScope { (1000 until total step 1000).map { off -> async { refs(get("$q$off")) } }.awaitAll() }.forEach { all += it }
         // chương mới chèn giữa lúc tải (hoặc thiếu Content-Range) → tải bù nối tiếp như cũ
@@ -448,7 +468,7 @@ object Api {
             all += page
             if (page.size < 1000) break
         }
-        return all
+        all
     }
 
     suspend fun chapter(novelId: Int, index: Int): Chapter? {
@@ -633,8 +653,8 @@ object Api {
 
     /** Xoá khỏi tủ = bỏ theo dõi + xoá tiến độ (cả vị trí cuộn lưu máy). */
     suspend fun removeReading(novelId: Int) {
-        Prefs.sp.edit().apply { Prefs.sp.all.keys.filter { it.startsWith("rp_${novelId}_") }.forEach(::remove) }
-            .remove("last_$novelId").remove("last_at_$novelId").remove("dirty_$novelId").apply()
+        Prefs.dropPercent(novelId)
+        Prefs.sp.edit().remove("last_$novelId").remove("last_at_$novelId").remove("dirty_$novelId").apply()
         val u = uid() ?: return
         delete("reading_progress?user_id=eq.$u&novel_id=eq.$novelId")
         delete("library?user_id=eq.$u&novel_id=eq.$novelId")

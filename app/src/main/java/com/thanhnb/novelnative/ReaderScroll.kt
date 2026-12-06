@@ -86,6 +86,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -110,11 +111,14 @@ import kotlin.math.roundToInt
  */
 @Composable
 internal fun ScrollChapter(
-    c: Chapter, st: Style, body: TextStyle, title: TextStyle, terms: List<String>, fg: Color, insets: WindowInsets, list: LazyListState, hl: Int,
+    c: Chapter, st: Style, body: TextStyle, title: TextStyle, terms: List<String>, fg: Color, insets: WindowInsets, list: LazyListState, hl: () -> Int,
     go: (Int) -> Unit, gift: Pair<Int, @Composable () -> Unit>?, prev: Chapter?, next: Chapter?,
     enterNext: (Int, Int) -> Unit, enterPrev: (Int, Int) -> Unit, saved: Set<Int>, onEdit: (String, Int) -> Unit,
 ) {
     val limit = with(LocalDensity.current) { 72.dp.toPx() }
+    // đọc CompositionLocal/màu một lần ở đây rồi truyền xuống, khỏi đọc lại trong từng đoạn
+    val haptic = LocalHapticFeedback.current
+    val bar = MaterialTheme.colorScheme.primary
     var over by remember { mutableFloatStateOf(0f) } // >0 kéo quá đáy · <0 kéo quá đỉnh
     val conn = remember(c.index) {
         object : NestedScrollConnection {
@@ -155,36 +159,43 @@ internal fun ScrollChapter(
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize().nestedScroll(conn), list, contentPadding = insets.asPaddingValues()) {
             if (prev != null) {
-                itemsIndexed(prevParas, key = { i, _ -> "q$i" }) { _, p -> Para(p, st, body, terms, fg, false, null) }
-                item(key = "qe") { ChapterEnd("Hết chương ${prev.index}", fg, Modifier.padding(0.dp, 28.dp, 0.dp, 8.dp)) }
+                itemsIndexed(prevParas, key = { i, _ -> "q$i" }, contentType = { _, _ -> "p" }) { _, p -> Para(p, st, body, terms, fg, haptic, bar, false, null) }
+                item(key = "qe", contentType = "e") { ChapterEnd("Hết chương ${prev.index}", fg, Modifier.padding(0.dp, 28.dp, 0.dp, 8.dp)) }
             }
-            item(key = "t") { ChapterTitle(c.title, title, st.margin) }
-            itemsIndexed(c.paragraphs, key = { i, _ -> "p$i" }) { i, p ->
-                Para(p, st, body, terms, fg, i == hl, onEdit, i in saved)
+            item(key = "t", contentType = "t") { ChapterTitle(c.title, title, st.margin) }
+            itemsIndexed(c.paragraphs, key = { i, _ -> "p$i" }, contentType = { _, _ -> "p" }) { i, p ->
+                Para(p, st, body, terms, fg, haptic, bar, i == hl(), onEdit, i in saved)
                 // quà nằm NGAY DƯỚI đoạn của nó, cùng một item để chỉ số đoạn (tiến độ, TTS) không lệch
                 if (gift != null && gift.first == i) gift.second()
             }
-            item(key = "e") {
+            item(key = "e", contentType = "e") {
                 ChapterEnd(
                     if (next == null) "Hết chương ${c.index} · kéo tiếp để sang chương sau" else "Hết chương ${c.index}", fg,
                     Modifier.padding(st.margin.dp, 28.dp, st.margin.dp, if (next == null) 80.dp else 8.dp),
                 )
             }
             if (next != null) {
-                item(key = "nt") { ChapterTitle(next.title, title, st.margin) }
-                itemsIndexed(nextParas, key = { i, _ -> "n$i" }) { _, p -> Para(p, st, body, terms, fg, false, null) }
+                item(key = "nt", contentType = "t") { ChapterTitle(next.title, title, st.margin) }
+                itemsIndexed(nextParas, key = { i, _ -> "n$i" }, contentType = { _, _ -> "p" }) { _, p -> Para(p, st, body, terms, fg, haptic, bar, false, null) }
             }
         }
-        if (abs(over) > 8f && (if (over > 0) next == null else prev == null && c.index > 1)) {
-            val nx = over > 0
-            val ready = abs(over) > limit
-            Text(
-                (if (ready) "Thả tay để sang " else "Kéo tiếp để sang ") + (if (nx) "chương sau" else "chương trước"),
-                Modifier.align(if (nx) Alignment.BottomCenter else Alignment.TopCenter).safeDrawingPadding().padding(20.dp)
-                    .background(if (ready) MaterialTheme.colorScheme.primary else fg.copy(alpha = 0.1f), RoundedCornerShape(50)).padding(16.dp, 8.dp),
-                color = if (ready) MaterialTheme.colorScheme.onPrimary else fg, fontSize = 13.sp, fontFamily = Jakarta, fontWeight = FontWeight.SemiBold,
-            )
-        }
+        OverHint({ over }, limit, next == null, prev == null && c.index > 1, fg)
+    }
+}
+
+/** Nhãn kéo quá mép: composable riêng nhận lambda → [over] đổi mỗi khung khi kéo chỉ dựng lại nhãn, không cả ScrollChapter. */
+@Composable
+private fun BoxScope.OverHint(over: () -> Float, limit: Float, canNext: Boolean, canPrev: Boolean, fg: Color) {
+    val o = over()
+    if (abs(o) > 8f && (if (o > 0) canNext else canPrev)) {
+        val nx = o > 0
+        val ready = abs(o) > limit
+        Text(
+            (if (ready) "Thả tay để sang " else "Kéo tiếp để sang ") + (if (nx) "chương sau" else "chương trước"),
+            Modifier.align(if (nx) Alignment.BottomCenter else Alignment.TopCenter).safeDrawingPadding().padding(20.dp)
+                .background(if (ready) MaterialTheme.colorScheme.primary else fg.copy(alpha = 0.1f), RoundedCornerShape(50)).padding(16.dp, 8.dp),
+            color = if (ready) MaterialTheme.colorScheme.onPrimary else fg, fontSize = 13.sp, fontFamily = Jakarta, fontWeight = FontWeight.SemiBold,
+        )
     }
 }
 
@@ -215,13 +226,15 @@ internal const val PREVIEW_PARAS = 16
 
 /** Một đoạn văn; nhấn giữ → sửa bản dịch (thay cho bôi chọn chữ của hệ thống). [onEdit] null = chỉ xem (đoạn của chương sau). */
 @Composable
-private fun Para(p: String, st: Style, body: TextStyle, terms: List<String>, fg: Color, hi: Boolean, onEdit: ((String, Int) -> Unit)?, saved: Boolean = false) {
-    val haptic = LocalHapticFeedback.current
-    val bar = MaterialTheme.colorScheme.primary
+private fun Para(
+    p: String, st: Style, body: TextStyle, terms: List<String>, fg: Color, haptic: HapticFeedback, bar: Color, hi: Boolean,
+    onEdit: ((String, Int) -> Unit)?, saved: Boolean = false,
+) {
     var lay by remember(p) { mutableStateOf<TextLayoutResult?>(null) }
     Text(
-        marked(p, terms),
-        (if (onEdit == null) Modifier else Modifier.pointerInput(p) {
+        remember(p, terms) { marked(p, terms) },
+        // khoá cả saved/onEdit: chỉ khoá theo p thì lưu ghi chú xong chạm lại đoạn không mở menu tới khi đoạn rời màn
+        (if (onEdit == null) Modifier else Modifier.pointerInput(p, saved, onEdit) {
             // toạ độ chạm tính từ mép ngoài (kể cả lề) → trừ lề để ra vị trí trong chữ
             val pad = Offset(st.margin.dp.toPx(), (st.size * 0.45f).dp.toPx())
             detectTapGestures(onLongPress = { o ->

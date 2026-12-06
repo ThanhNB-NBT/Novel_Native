@@ -134,6 +134,7 @@ class MainActivity : ComponentActivity() {
         Notify.init(this)
         Notify.schedule(this)
         Thread { HanViet.load(applicationContext) }.start()
+        Notes.preload(this)
         Session.load()
         if (Session.user != null) {
             Notify.askPermission(this)
