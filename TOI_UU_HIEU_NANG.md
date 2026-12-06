@@ -4,7 +4,14 @@ Nguồn: soát toàn bộ 61 file (~17.6k dòng) theo 3 skill Android của Goog
 (`jetpack-compose-performance`, `anr-audit-and-fix`, `r8-analyzer`) + đối chiếu cấu hình build.
 Các phát hiện mức CAO đã được kiểm lại trực tiếp trong mã. Mọi mức độ là suy luận từ đọc mã — **chưa đo** (xem Đợt 0).
 
-Đã sửa trong phiên soát: `Cultivation.kt:513` `ot` → `fun ot()` (HeroStage hết dựng lại mỗi khung). Chưa commit.
+## Trạng thái (06/12, nhánh `toi-uu-hieu-nang`, chưa merge main)
+
+- **Đợt 0–4: đã làm**, build + unit test + bản release R8 qua; lái máy ảo không crash. Bỏ lại: 2.3 cache gradient Orb (thân di chuyển mỗi khung), 4.8 AdminReading (không có id duy nhất cho key) + AdminLlm.
+- **Đợt 5: đã lên AGP 9.5.3 + Gradle 9.6.1 + built-in Kotlin + DSL mới**, `compileSdk 37.1` (Compose 1.13 bắt buộc). R8 analyzer: shrink/optimize/obfuscate ~97%; luật duy nhất đáng kể là `-keep class com.k2fsa.sherpa.onnx.** { *; }` (2,1% code) — giữ vì JNI đọc field theo tên, thu hẹp phải thử giọng offline trên máy thật. Plugin `androidx.baselineprofile` chưa thử lại (script thủ công vẫn chạy).
+- Hành vi đổi có chủ ý: % đọc chỉ nhớ **chương gần nhất mỗi truyện** (prefs `reading_pct`), ghi sau 1,5 giây đứng yên hoặc khi rời màn.
+- **Số đo sau: chưa có số tin được.** Hành trình đọc cũ vuốt 25 ms nên màn đọc không cuộn (đã sửa: 40 bước). Lần đo lại chiều 06/12 máy bận (game chạy nền) → mọi số chậm ~5× và nhiễu lớn hơn chênh lệch trước/sau (không lưu). `tools/bench/truoc.json` là số sáng 06/12 với hành trình cũ (màn đọc chưa cuộn). Đo lại khi máy rảnh: chạy `tools\bench.ps1` trên nhánh này và trên mốc `d73c267` (worktree), so bằng `python tools/bench_summary.py`.
+
+Đã sửa trong phiên soát: `Cultivation.kt:513` `ot` → `fun ot()` (HeroStage hết dựng lại mỗi khung).
 
 Ký hiệu mức: **CAO** = chạy mỗi khung/mỗi lần cuộn trên màn hay dùng · **VỪA** = dựng lại màn nóng hoặc cấp phát mỗi khung · **THẤP**.
 

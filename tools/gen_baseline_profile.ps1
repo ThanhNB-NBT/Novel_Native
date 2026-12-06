@@ -1,8 +1,8 @@
 ﻿# Sinh lại app/src/main/baseline-prof.txt trên máy ảo/máy thật API 33+ đang cắm (adb devices).
-# Hành trình ở baselineprofile/.../Journey.kt — CHỈ ĐỌC trên server prod, không mở chương.
+# Hành trình ở baselineprofile/.../Journey.kt — CHỈ ĐỌC trên server prod; màn đọc đi qua truyện mẫu cứng (Demo.kt), không mở chương thật.
 # App được cài đè (giữ dữ liệu, không gỡ). Chạy ~7 phút. Dùng: .\tools\gen_baseline_profile.ps1
 # Sau khi chạy, máy ảo hay kẹt hiệu ứng mở app (mọi app mở ra màn đen, cửa sổ mShownAlpha=0): adb reboot là hết.
-$ErrorActionPreference = 'Stop'
+# không đặt ErrorActionPreference=Stop: gradlew ghi cảnh báo ra stderr, PowerShell 5.1 coi là lỗi
 Set-Location (Split-Path $PSScriptRoot)
 $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
 .\gradlew.bat :baselineprofile:connectedDebugAndroidTest `
