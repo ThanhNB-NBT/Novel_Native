@@ -43,10 +43,11 @@ fun MacrobenchmarkScope.readDemo() {
     device.wait(Until.hasObject(By.textContains("Lâm Phong")), 10_000)
     val x = device.displayWidth / 2
     val (top, bottom) = device.displayHeight * 2 / 10 to device.displayHeight * 8 / 10
-    repeat(8) { device.swipe(x, bottom, x, top, 5); device.waitForIdle() }
+    // 40 bước ≈ 200 ms: vuốt nhanh hơn (5 bước ≈ 25 ms) màn đọc không nhận thành cử chỉ cuộn
+    repeat(8) { device.swipe(x, bottom, x, top, 40); device.waitForIdle() }
     if (readMode("Lật trang")) {
         val y = device.displayHeight / 2
-        repeat(6) { device.swipe(device.displayWidth * 8 / 10, y, device.displayWidth * 2 / 10, y, 6); device.waitForIdle() }
+        repeat(6) { device.swipe(device.displayWidth * 8 / 10, y, device.displayWidth * 2 / 10, y, 30); device.waitForIdle() }
         readMode("Cuộn")
     }
 }
