@@ -82,7 +82,7 @@ fun GlossaryScreen(novelId: Int) {
     var openPending by remember { mutableStateOf(true) }
     var openApproved by remember { mutableStateOf(true) }
     var selecting by remember { mutableStateOf(false) }
-    val picked = remember { mutableStateListOf<Long>() }
+    val picked = remember { mutableStateSetOf<Long>() }
     var editing by remember { mutableStateOf<Term?>(null) } // id = -1 → thêm mới
     var reporting by remember { mutableStateOf<Term?>(null) }
     var confirmPatch by remember { mutableStateOf(false) }
@@ -130,8 +130,8 @@ fun GlossaryScreen(novelId: Int) {
                 if (all.isEmpty()) Empty("Chưa có thuật ngữ nào.\nBấm + để thêm.")
                 else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
                     if (pending.isNotEmpty()) {
-                        item { Toggle("Gợi ý chờ duyệt (${pending.size})", openPending) { openPending = !openPending } }
-                        if (openPending) items(pending, key = { "p${it.id}" }) { t ->
+                        item(contentType = "toggle") { Toggle("Gợi ý chờ duyệt (${pending.size})", openPending) { openPending = !openPending } }
+                        if (openPending) items(pending, key = { "p${it.id}" }, contentType = { if (selecting) "check" else "pending" }) { t ->
                             if (selecting) CheckRow(t, t.id in picked) { if (t.id in picked) picked.remove(t.id) else picked.add(t.id) }
                             else PendingRow(
                                 t, { editing = t },
@@ -139,8 +139,8 @@ fun GlossaryScreen(novelId: Int) {
                             )
                         }
                     }
-                    item { Toggle("Đã áp dụng (${approved.size})", openApproved) { openApproved = !openApproved } }
-                    if (openApproved) items(approved, key = { "a${it.id}" }) { t ->
+                    item(contentType = "toggle") { Toggle("Đã áp dụng (${approved.size})", openApproved) { openApproved = !openApproved } }
+                    if (openApproved) items(approved, key = { "a${it.id}" }, contentType = { if (selecting) "check" else "approved" }) { t ->
                         if (selecting) CheckRow(t, t.id in picked) { if (t.id in picked) picked.remove(t.id) else picked.add(t.id) }
                         else ApprovedRow(t, { reporting = t }, { editing = t })
                     }

@@ -34,6 +34,10 @@ import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
@@ -120,7 +124,8 @@ private fun HeroCarousel(items: List<Novel>) {
             flingBehavior = PagerDefaults.flingBehavior(pager, snapAnimationSpec = spring(dampingRatio = .8f, stiffness = Spring.StiffnessLow)),
         ) { page ->
             val n = items[page]
-            val delta = ((pager.currentPage - page) + pager.currentPageOffsetFraction).coerceIn(-1f, 1f)
+            // đọc vị trí pager trong graphicsLayer (pha vẽ) để vuốt không dựng lại trang
+            fun delta() = ((pager.currentPage - page) + pager.currentPageOffsetFraction).coerceIn(-1f, 1f)
             val amb by animateColorAsState(rememberAmbient(n.cover).let { it ?: Color.Gray.copy(alpha = 0f) }, tween(500), label = "heroAmb")
             Box(Modifier.fillMaxSize().clipToBounds().bounceClick { open(n) }) {
                 // giảm bão hoà để bìa rực (hồng, cam) không nhuộm cả trang; đáy mờ dần thành trong suốt → luôn liền với nền trang
@@ -131,7 +136,7 @@ private fun HeroCarousel(items: List<Novel>) {
                     },
                 ) {
                 AsyncImage(
-                    Api.thumb(n.cover, 300), null, Modifier.fillMaxSize().graphicsLayer { scaleX = 1.3f; scaleY = 1.3f; translationX = delta * size.width * .12f }.blur(16.dp), contentScale = ContentScale.Crop,
+                    Api.thumb(n.cover, 300), null, Modifier.fillMaxSize().graphicsLayer { scaleX = 1.3f; scaleY = 1.3f; translationX = delta() * size.width * .12f }.blur(16.dp), contentScale = ContentScale.Crop,
                     colorFilter = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(.4f) }),
                 )
                 // màu chủ đạo của bìa nhuộm nhẹ lên lớp mờ; nằm trong vùng bị mặt nạ nên cũng tan dần về nền trang
@@ -142,13 +147,13 @@ private fun HeroCarousel(items: List<Novel>) {
                     Cover(
                         n.cover, 132.dp, 185.dp, label = n.title, flat = true,
                         modifier = Modifier
-                            .graphicsLayer { translationX = delta * 90.dp.toPx(); val s = 1 - .16f * delta.absoluteValue; scaleX = s; scaleY = s; rotationY = delta * -28f; cameraDistance = 14f * density; alpha = 1f - .4f * delta.absoluteValue }
+                            .graphicsLayer { val delta = delta(); translationX = delta * 90.dp.toPx(); val s = 1 - .16f * delta.absoluteValue; scaleX = s; scaleY = s; rotationY = delta * -28f; cameraDistance = 14f * density; alpha = 1f - .4f * delta.absoluteValue }
                             .shadow(24.dp, RoundedCornerShape(10.dp), ambientColor = cs.primary, spotColor = cs.primary),
                     )
                     Spacer(Modifier.weight(1f))
                     Column(
                         Modifier.padding(horizontal = 20.dp).padding(bottom = 10.dp)
-                            .graphicsLayer { alpha = (1 - delta.absoluteValue * 1.4f).coerceIn(0f, 1f); translationX = delta * 26.dp.toPx() },
+                            .graphicsLayer { val delta = delta(); alpha = (1 - delta.absoluteValue * 1.4f).coerceIn(0f, 1f); translationX = delta * 26.dp.toPx() },
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Text(n.title, style = MaterialTheme.typography.titleLarge.copy(lineHeight = 1.15.em), maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
@@ -167,13 +172,19 @@ private fun HeroCarousel(items: List<Novel>) {
             }
         }
         Spacer(Modifier.height(10.dp))
-        Row(Modifier.align(Alignment.CenterHorizontally), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            // chấm chạy liên tục theo vị trí vuốt (không nhảy bậc): chấm gần trang hiện tại dãn dài và đổi màu dần
+        // chấm chạy liên tục theo vị trí vuốt (không nhảy bậc): chấm gần trang hiện tại dãn dài và đổi màu dần;
+        // vẽ cả dải trong drawBehind (tổng độ dãn luôn = 1 chấm) để vuốt không dựng lại/đo lại
+        if (items.isNotEmpty()) Box(Modifier.align(Alignment.CenterHorizontally).height(6.dp).width((6 * items.size + 16 + 6 * (items.size - 1)).dp).drawBehind {
+            val pos = pager.currentPage + pager.currentPageOffsetFraction
+            val r = CornerRadius(3.dp.toPx())
+            var x = 0f
             repeat(items.size) { i ->
-                val near = (1f - ((pager.currentPage + pager.currentPageOffsetFraction) - i).absoluteValue).coerceIn(0f, 1f)
-                Box(Modifier.height(6.dp).width((6 + 16 * near).dp).clip(CircleShape).background(androidx.compose.ui.graphics.lerp(cs.outlineVariant, cs.primary, near)))
+                val near = (1f - (pos - i).absoluteValue).coerceIn(0f, 1f)
+                val w = (6 + 16 * near).dp.toPx()
+                drawRoundRect(androidx.compose.ui.graphics.lerp(cs.outlineVariant, cs.primary, near), Offset(x, 0f), Size(w, size.height), r)
+                x += w + 6.dp.toPx()
             }
-        }
+        })
     }
 }
 

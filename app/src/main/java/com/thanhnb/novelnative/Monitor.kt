@@ -357,7 +357,8 @@ fun MonitorScreen() {
     val extra = remember { MonitorExtra(view.context.applicationContext) }
     var extraGroups by remember { mutableStateOf(emptyList<MGroup>()) }
     var tick by remember { mutableIntStateOf(0) }
-    val liveKey = remember(tick) { extra.liveKey() }
+    // tính trong vòng lấy mẫu (luồng nền) thay vì mỗi lần dựng lại; LocationManager là Binder
+    var liveKey by remember { mutableStateOf(extra.liveKey()) }
     DisposableEffect(liveKey) { extra.start(); onDispose { extra.stop() } }
 
     DisposableEffect(view) {
@@ -376,6 +377,7 @@ fun MonitorScreen() {
             sampler.frames = sampler.frameSink.take() ?: "không có khung mới (màn đứng yên) — cuộn để đo"
             val s = withContext(Dispatchers.Default) { sampler.read() }
             extraGroups = withContext(Dispatchers.Default) { extra.groups() }
+            liveKey = withContext(Dispatchers.Default) { extra.liveKey() }
             cur = s
             tick++
             fun <T> MutableList<T>.push(x: T) { add(x); if (size > SLOTS) removeAt(0) }

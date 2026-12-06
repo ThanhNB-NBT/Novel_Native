@@ -95,6 +95,8 @@ fun CrawlTab() {
     var act by remember { mutableStateOf<Act?>(null) }
     var edit by remember { mutableStateOf<JSONObject?>(null) }
     val cs = MaterialTheme.colorScheme
+    // lọc + sắp một lần mỗi khi cấu hình đổi, không phải mỗi lần dựng lại
+    val trans = remember(settings.res) { settings.res?.getOrNull().orEmpty().filter { it.isTrans() }.sortedBy { transLabels.keys.indexOf(it.optString("key")).let { i -> if (i < 0) 99 else i } } }
     LaunchedEffect(Unit) { while (true) { delay(30_000); pulse.reload(); beats.reload() } }
     AdminPane(Loader(Result.success(Unit)) { pulse.reload(); beats.reload(); settings.reload(); sources.reload(); fresh.reload() }) {
         item {
@@ -121,7 +123,7 @@ fun CrawlTab() {
         item { Fold("Cấu hình dịch", openTrans) { openTrans = !openTrans } }
         if (openTrans) {
             item { Text("Gemini xoay key × model theo trần free tier, hết sạch lượt mới rơi về NVIDIA. Sửa xong worker tự nhận trong ~1 phút.", Modifier.padding(horizontal = 20.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium) }
-            items(st.filter { it.isTrans() }.sortedBy { transLabels.keys.indexOf(it.optString("key")).let { i -> if (i < 0) 99 else i } }, key = { "t" + it.optString("key") }) { s ->
+            items(trans, key = { "t" + it.optString("key") }) { s ->
                 SettingRow(s, { act = it }, { edit = it })
             }
         }

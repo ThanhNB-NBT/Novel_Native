@@ -91,17 +91,20 @@ fun LibraryTab() {
             val shown = novels.filter { it.id != hero?.id }
             PullToRefreshBox(false, l.reload) {
                 if (novels.isEmpty()) LazyColumn(Modifier.fillMaxSize()) { item { Empty("Tủ truyện trống — bấm Theo dõi ở trang truyện, hoặc đọc một chương là truyện tự vào đây.") } }
-                else LazyVerticalGrid(
+                // bề rộng ô lưới tính một lần cho cả lưới thay vì BoxWithConstraints trong từng ô
+                else BoxWithConstraints(Modifier.fillMaxSize()) {
+                val tileW = (maxWidth - 32.dp - 24.dp) / 3
+                LazyVerticalGrid(
                     GridCells.Fixed(if (grid) 3 else 1), Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = DockSpace),
                     horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(if (grid) 20.dp else 4.dp),
                 ) {
-                    if (hero != null) item(span = { GridItemSpan(maxLineSpan) }) { ContinueCard(hero) }
+                    if (hero != null) item(span = { GridItemSpan(maxLineSpan) }, contentType = "hero") { ContinueCard(hero) }
                     val fresh = notif.res?.getOrNull().orEmpty()
-                    if (fresh.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+                    if (fresh.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }, contentType = "fresh") {
                         NewChaptersRow(fresh, seenBefore) { fresh.forEach(Api::dismiss); notif.reload() }
                     }
-                    item(span = { GridItemSpan(maxLineSpan) }) {
+                    item(span = { GridItemSpan(maxLineSpan) }, contentType = "head") {
                         Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("${novels.size} truyện", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                             IconButton({ grid = !grid }, Modifier.size(36.dp)) {
@@ -109,7 +112,8 @@ fun LibraryTab() {
                             }
                         }
                     }
-                    items(shown, key = { it.id }) { n -> if (grid) ShelfTile(n) { confirm = n } else ShelfRow(n) { confirm = n } }
+                    items(shown, key = { it.id }, contentType = { "novel" }) { n -> if (grid) ShelfTile(n, tileW) { confirm = n } else ShelfRow(n) { confirm = n } }
+                }
                 }
             }
         }
@@ -527,13 +531,12 @@ private fun ContinueCard(n: Novel) {
 /** Ô bìa trong lưới 3 cột: huy hiệu %, vạch tiến độ đè chân bìa; chạm → trang truyện, giữ → menu. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ShelfTile(n: Novel, remove: () -> Unit) {
+private fun ShelfTile(n: Novel, w: Dp, remove: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     var menu by remember { mutableStateOf(false) }
     Column(Modifier.combinedClickable(onClick = { openNovel(n) }, onLongClick = { menu = true })) {
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val w = maxWidth
-            Cover(n.cover, w, w * 1.45f, label = n.title)
+        Box(Modifier.fillMaxWidth()) {
+            Cover(n.cover, w, w * 1.45f, Modifier.fillMaxWidth().aspectRatio(1 / 1.45f), label = n.title)
             ShelfMenu(menu, { menu = false }, n, remove)
         }
         if (n.curChapter != null) LinearProgressIndicator(

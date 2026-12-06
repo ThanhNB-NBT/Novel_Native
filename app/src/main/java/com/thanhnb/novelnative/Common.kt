@@ -2,7 +2,25 @@ package com.thanhnb.novelnative
 
 import kotlin.coroutines.cancellation.CancellationException
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.composed
+import androidx.compose.animation.core.animate
+import androidx.compose.foundation.IndicationNodeFactory
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.ui.graphics.GraphicsLayerScope
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
+import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
+import androidx.compose.ui.node.DelegatableNode
+import androidx.compose.ui.node.DelegatingNode
+import androidx.compose.ui.node.LayoutModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.TraversableNode
+import androidx.compose.ui.node.currentValueOf
+import androidx.compose.ui.node.findNearestAncestor
+import androidx.compose.ui.unit.Constraints
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.LocalIndication
@@ -40,6 +58,8 @@ import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
@@ -383,11 +403,62 @@ fun NovelRow(n: Novel, sub: String? = null, onClick: () -> Unit = { openNovel(n)
  * Flexible Feedback (ColorOS 17): chạm thì nhún xuống, nhả ra bật về bằng lò xo hơi nảy.
  * Dùng thay `.clickable` cho dòng/thẻ/ô bấm được.
  */
-fun Modifier.bounceClick(enabled: Boolean = true, onClick: () -> Unit): Modifier = composed {
-    val src = remember { MutableInteractionSource() }
-    val pressed by src.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed) .965f else 1f, spring(dampingRatio = .5f, stiffness = 520f), label = "bounce")
-    graphicsLayer { scaleX = scale; scaleY = scale }.clickable(src, LocalIndication.current, enabled, onClick = onClick)
+fun Modifier.bounceClick(enabled: Boolean = true, onClick: () -> Unit): Modifier =
+    this then BounceScale then Modifier.clickable(null, BounceIndication, enabled, onClick = onClick)
+
+// Modifier.Node thay composed: lớp scale đứng trước clickable (thu cả ripple như cũ); "indication" của clickable nghe PressInteraction
+// (clickable đã tự trễ press trong vùng cuộn) rồi báo lên nút scale gần nhất, ripple thật uỷ quyền cho LocalIndication
+private data object BounceScale : ModifierNodeElement<BounceScaleNode>() {
+    override fun create() = BounceScaleNode()
+    override fun update(node: BounceScaleNode) = Unit
+}
+
+private class BounceScaleNode : Modifier.Node(), LayoutModifierNode, TraversableNode {
+    override val traverseKey get() = BounceScale
+    private val scale = mutableFloatStateOf(1f)
+    private var velocity = 0f
+    private var job: Job? = null
+    private val layer: GraphicsLayerScope.() -> Unit = { scaleX = scale.floatValue; scaleY = scale.floatValue }
+
+    fun press(down: Boolean) {
+        job?.cancel()
+        job = coroutineScope.launch {
+            animate(scale.floatValue, if (down) .965f else 1f, velocity, spring(dampingRatio = .5f, stiffness = 520f)) { v, vel -> scale.floatValue = v; velocity = vel }
+            velocity = 0f
+        }
+    }
+
+    // dòng được LazyColumn tái dùng thì về nguyên cỡ, như remember cũ bị huỷ
+    override fun onDetach() { scale.floatValue = 1f; velocity = 0f }
+
+    override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult {
+        val p = measurable.measure(constraints)
+        return layout(p.width, p.height) { p.placeWithLayer(0, 0, layerBlock = layer) }
+    }
+}
+
+private data object BounceIndication : IndicationNodeFactory {
+    override fun create(interactionSource: InteractionSource): DelegatableNode = BounceIndicationNode(interactionSource)
+}
+
+private class BounceIndicationNode(private val src: InteractionSource) : DelegatingNode(), CompositionLocalConsumerModifierNode {
+    private var ripple: DelegatableNode? = null
+
+    override fun onAttach() {
+        if (ripple == null) ripple = (currentValueOf(LocalIndication) as? IndicationNodeFactory)?.create(src)?.let { delegate(it) }
+        val presses = mutableListOf<PressInteraction.Press>()
+        var down = false
+        coroutineScope.launch {
+            src.interactions.collect { i ->
+                when (i) {
+                    is PressInteraction.Press -> presses += i
+                    is PressInteraction.Release -> presses -= i.press
+                    is PressInteraction.Cancel -> presses -= i.press
+                }
+                if (presses.isNotEmpty() != down) { down = !down; (findNearestAncestor(BounceScale) as? BounceScaleNode)?.press(down) }
+            }
+        }
+    }
 }
 
 /**
@@ -437,14 +508,17 @@ fun Empty(text: String) = Box(Modifier.fillMaxWidth().padding(32.dp), Alignment.
 
 /** Vệt sáng chạy ngang cho khung xương lúc tải; tối giản, không thêm thư viện. */
 @Composable
-fun Modifier.shimmer(radius: Dp = 8.dp): Modifier {
-    val x by rememberInfiniteTransition(label = "shimmer").animateFloat(
-        -1f, 1f, infiniteRepeatable(tween(1300, easing = LinearEasing), RepeatMode.Restart), label = "x",
-    )
-    val line = MaterialTheme.colorScheme.outlineVariant
-    return clip(RoundedCornerShape(radius)).drawBehind {
-        drawRect(Brush.horizontalGradient(listOf(line.copy(.5f), line.copy(.14f), line.copy(.5f)), startX = x * size.width, endX = x * size.width + size.width))
-    }
+fun Modifier.shimmer(radius: Dp = 8.dp): Modifier = shimmer(shimmerX(), MaterialTheme.colorScheme.outlineVariant, radius)
+
+@Composable
+private fun shimmerX(): State<Float> = rememberInfiniteTransition(label = "shimmer").animateFloat(
+    -1f, 1f, infiniteRepeatable(tween(1300, easing = LinearEasing), RepeatMode.Restart), label = "x",
+)
+
+// brush dựng một lần theo cỡ; mỗi khung chỉ dời (hai đầu gradient cùng màu nên kẹp mép vẫn y như gradient dời startX)
+private fun Modifier.shimmer(x: State<Float>, line: Color, radius: Dp): Modifier = clip(RoundedCornerShape(radius)).drawWithCache {
+    val brush = Brush.horizontalGradient(listOf(line.copy(.5f), line.copy(.14f), line.copy(.5f)), startX = 0f, endX = size.width)
+    onDrawBehind { val dx = x.value * size.width; translate(dx) { drawRect(brush, Offset(-dx, 0f), size) } }
 }
 
 /** Khung xương danh sách truyện: bìa + 3 dòng chữ, thay vòng quay trống lúc tải lần đầu. */
@@ -452,13 +526,16 @@ fun Modifier.shimmer(radius: Dp = 8.dp): Modifier {
 fun ListSkeleton(topInset: Boolean = false) = Column(
     Modifier.fillMaxSize().then(if (topInset) Modifier.statusBarsPadding().padding(top = 64.dp) else Modifier).padding(horizontal = 16.dp, vertical = 6.dp),
 ) {
+    // một transition chung cho cả khung xương thay vì mỗi ô một cái
+    val x = shimmerX()
+    val line = MaterialTheme.colorScheme.outlineVariant
     repeat(7) {
         Row(Modifier.padding(vertical = 10.dp)) {
-            Box(Modifier.size(76.dp, 103.dp).shimmer())
+            Box(Modifier.size(76.dp, 103.dp).shimmer(x, line, 8.dp))
             Column(Modifier.weight(1f).padding(start = 14.dp, top = 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Box(Modifier.fillMaxWidth(.8f).height(16.dp).shimmer(5.dp))
-                Box(Modifier.fillMaxWidth(.45f).height(12.dp).shimmer(5.dp))
-                Box(Modifier.fillMaxWidth(.6f).height(12.dp).shimmer(5.dp))
+                Box(Modifier.fillMaxWidth(.8f).height(16.dp).shimmer(x, line, 5.dp))
+                Box(Modifier.fillMaxWidth(.45f).height(12.dp).shimmer(x, line, 5.dp))
+                Box(Modifier.fillMaxWidth(.6f).height(12.dp).shimmer(x, line, 5.dp))
             }
         }
     }
@@ -467,8 +544,10 @@ fun ListSkeleton(topInset: Boolean = false) = Column(
 /** Khung xương cho màn toàn chữ (chương, mục lục, thuật ngữ): các dòng dài ngắn xen kẽ như đoạn văn. */
 @Composable
 fun TextSkeleton() = Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    val x = shimmerX()
+    val line = MaterialTheme.colorScheme.outlineVariant
     listOf(.55f, 1f, 1f, .92f, 1f, .4f, 0f, 1f, .96f, 1f, 1f, .7f).forEach { w ->
-        if (w == 0f) Spacer(Modifier.height(10.dp)) else Box(Modifier.fillMaxWidth(w).height(14.dp).shimmer(5.dp))
+        if (w == 0f) Spacer(Modifier.height(10.dp)) else Box(Modifier.fillMaxWidth(w).height(14.dp).shimmer(x, line, 5.dp))
     }
 }
 

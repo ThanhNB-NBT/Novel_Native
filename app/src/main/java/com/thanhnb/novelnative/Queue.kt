@@ -52,26 +52,26 @@ fun QueueScreen() {
             val recent = remember(q, clearedTick) { if (clearedTick > 0 && Prefs.sp.contains("queue_done_cleared_at")) emptyList() else q.recent }
             PullToRefreshBox(false, l.reload) {
                 LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    item { Summary(q) }
-                    if (groups.isEmpty() && recent.isEmpty()) item { Empty("Hàng đợi trống — chưa có chương nào đang xử lý.") }
+                    item(contentType = "summary") { Summary(q) }
+                    if (groups.isEmpty() && recent.isEmpty()) item(contentType = "empty") { Empty("Hàng đợi trống — chưa có chương nào đang xử lý.") }
                     if (groups.isNotEmpty()) {
-                        item {
+                        item(contentType = "head") {
                             Row(Modifier.padding(start = 4.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Rounded.HourglassBottom, null, Modifier.size(18.dp), MaterialTheme.colorScheme.primary)
                                 Text("Hàng đợi", Modifier.weight(1f).padding(start = 8.dp), style = MaterialTheme.typography.titleMedium)
                                 if (q.pendingTotal > 200) Text("200 đầu / ${q.pendingTotal}", style = MaterialTheme.typography.labelSmall)
                             }
                         }
-                        items(groups, key = { it.novelId }) { g -> NovelRow(g) { open = g } }
+                        items(groups, key = { it.novelId }, contentType = { "group" }) { g -> NovelRow(g) { open = g } }
                     }
                     if (recent.isNotEmpty()) {
-                        item {
+                        item(contentType = "headDone") {
                             Row(Modifier.padding(start = 4.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text("Vừa dịch xong", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                                 TextButton({ Api.clearQueueDone(); clearedTick++ }) { Text("Xoá") }
                             }
                         }
-                        items(recent.groupBy { it.novelId }.values.toList(), key = { "d${it.first().novelId}" }) { cs ->
+                        items(recent.groupBy { it.novelId }.values.toList(), key = { "d${it.first().novelId}" }, contentType = { "done" }) { cs ->
                             val d = cs.first()
                             Row(Modifier.fillMaxWidth().bounceClick { Nav.push(Screen.Detail(d.novelId)) }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Cover(d.cover, 40.dp, 54.dp, label = d.novelTitle)

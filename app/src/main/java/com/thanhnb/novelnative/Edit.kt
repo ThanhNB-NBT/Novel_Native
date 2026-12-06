@@ -56,15 +56,17 @@ fun EditSheet(novelId: Int, index: Int, para: String, chapter: List<String>, zh:
     val n = remember(wrong) { if (wrong.isEmpty()) 0 else chapter.sumOf { WordBounds.count(it, wrong) } }
     val allOk = wrong.length >= 2 // một ký tự thay cả truyện thì trúng lung tung
     val wordOk = n > 0 && fixed.isNotEmpty() && fixed != wrong
-    val span = if (zh != null && wrong.isNotEmpty()) HanViet.zhSpanFor(wrong, zh) else null
+    val span = remember(wrong, zh) { if (zh != null && wrong.isNotEmpty()) HanViet.zhSpanFor(wrong, zh) else null }
     val uri = androidx.compose.ui.platform.LocalUriHandler.current
     // gợi ý bản đúng từ thuật ngữ truyện — chỉ khi vùng chọn trông như tên riêng, tránh lôi cả rổ thuật ngữ ra
     val terms by produceState(emptyList<Term>(), novelId) { value = runCatching { Api.terms(novelId) }.getOrDefault(emptyList()) }
-    val termHits = if (wrong.isEmpty() || !looksLikeName(wrong)) emptyList() else {
-        val low = wrong.lowercase()
-        fun hit(x: String?) = !x.isNullOrBlank() && x.lowercase().let { it.contains(low) || low.contains(it) }
-        terms.filter { it.approved && it.correct.isNotBlank() && it.correct != wrong && (hit(it.correct) || hit(it.wrong) || (!it.zh.isNullOrBlank() && wrong.contains(it.zh))) }
-            .map { it.correct }.distinct().take(6)
+    val termHits = remember(wrong, terms) {
+        if (wrong.isEmpty() || !looksLikeName(wrong)) emptyList() else {
+            val low = wrong.lowercase()
+            fun hit(x: String?) = !x.isNullOrBlank() && x.lowercase().let { it.contains(low) || low.contains(it) }
+            terms.filter { it.approved && it.correct.isNotBlank() && it.correct != wrong && (hit(it.correct) || hit(it.wrong) || (!it.zh.isNullOrBlank() && wrong.contains(it.zh))) }
+                .map { it.correct }.distinct().take(6)
+        }
     }
 
     fun setSel(a: Int, b: Int) { if (a to b != sel) { sel = a to b; correct = ""; ai = null } }
@@ -277,8 +279,10 @@ private fun Chip(label: String, ai: Boolean = false, onClick: () -> Unit) {
 
 private fun titleCase(s: String) = s.split(' ').joinToString(" ") { w -> w.take(1).uppercase() + w.drop(1).lowercase() }
 
+private val Spaces = Regex("\\s+")
+
 /** Mọi từ viết hoa chữ đầu → trông như tên riêng. */
 private fun looksLikeName(s: String): Boolean {
-    val ws = s.split(Regex("\\s+")).filter { it.isNotEmpty() }
+    val ws = s.split(Spaces).filter { it.isNotEmpty() }
     return ws.isNotEmpty() && ws.all { it[0].isUpperCase() }
 }

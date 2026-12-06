@@ -70,7 +70,9 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
@@ -155,7 +157,7 @@ fun DetailScreen(id: Int) {
                 LaunchedEffect(pager) { snapshotFlow { pager.targetPage }.collect { tab = it } }
                 // kéo trên thanh tab cũng mở lại đầu trang, khỏi cuộn danh sách chương ngược về đầu
                 Box(Modifier.onSizeChanged { tabsH = it.height }.scrollable(rememberScrollableState { shift(it) }, Orientation.Vertical)) {
-                    SegTabs(listOf("Giới thiệu", "Danh sách chương"), pager.currentPage + pager.currentPageOffsetFraction) { tab = it }
+                    SegTabs(listOf("Giới thiệu", "Danh sách chương"), { pager.currentPage + pager.currentPageOffsetFraction }) { tab = it }
                 }
                 val bottom = PaddingValues(bottom = 96.dp)
                 HorizontalPager(pager, Modifier.height(pageH), key = { it }) { page ->
@@ -265,7 +267,9 @@ fun DetailScreen(id: Int) {
                     var dragY by remember { mutableFloatStateOf(0f) }
                     var autoScroll by remember { mutableFloatStateOf(0f) }
                     // danh sách cao bằng pageH nên lúc đầu trang còn mở, đáy của nó nằm ngoài màn hình → đo phần thấy được
-                    var visH by remember { mutableFloatStateOf(Float.MAX_VALUE) }
+                    // giữ toạ độ qua onPlaced, tính lúc cần thay vì ghi state mỗi khung khi cuộn
+                    val coords = remember { arrayOfNulls<LayoutCoordinates>(1) }
+                    fun visH() = coords[0]?.takeIf { it.isAttached }?.let { it.boundsInWindow().bottom - it.positionInWindow().y } ?: Float.MAX_VALUE
                     fun chapterAt(y: Float) = list.layoutInfo.visibleItemsInfo.firstOrNull { y.toInt() in it.offset until it.offset + it.size }?.key as? Int
                     fun extend() {
                         val from = dragFrom ?: return
@@ -284,7 +288,7 @@ fun DetailScreen(id: Int) {
                         }
                     }
                     LazyColumn(
-                        Modifier.fillMaxSize().onGloballyPositioned { visH = it.boundsInWindow().bottom - it.positionInWindow().y }.then(
+                        Modifier.fillMaxSize().onPlaced { coords[0] = it }.then(
                             // bắt ở pass Initial (cha thấy trước con): đã giữ thì nuốt sự kiện để danh sách không cuộn, hàng không nhận bấm
                             if (admin) Modifier.pointerInput(chapters) {
                                 val edge = 64.dp.toPx()
@@ -311,7 +315,7 @@ fun DetailScreen(id: Int) {
                                             if (!ch.pressed) break
                                             dragY = ch.position.y
                                             // đáy thấy được trừ thanh "Đọc tiếp" nổi phía dưới
-                                            val bot = minOf(size.height.toFloat(), visH) - 80.dp.toPx()
+                                            val bot = minOf(size.height.toFloat(), visH()) - 80.dp.toPx()
                                             autoScroll = when {
                                                 dragY > bot - edge -> (dragY - (bot - edge)) / 4
                                                 dragY < edge -> -(edge - dragY) / 4
@@ -545,23 +549,27 @@ private fun Header(n: Novel, tail: Color) {
 
 /** Thanh tab dạng viên thuốc: viên nhấn trượt liên tục theo [pos] (vị trí pager, có phần lẻ khi đang vuốt). */
 @Composable
-private fun SegTabs(labels: List<String>, pos: Float, select: (Int) -> Unit) {
+private fun SegTabs(labels: List<String>, pos: () -> Float, select: (Int) -> Unit) {
     val cs = MaterialTheme.colorScheme
     val outer = RoundedCornerShape(18.dp)
     val inner = RoundedCornerShape(14.dp)
     BoxWithConstraints(Modifier.padding(20.dp, 14.dp).fillMaxWidth().height(48.dp).clip(outer).background(cs.onSurface.copy(.07f)).padding(4.dp)) {
         val w = maxWidth / labels.size
         Box(
-            Modifier.offset { androidx.compose.ui.unit.IntOffset((pos * w.toPx()).toInt(), 0) }.width(w).fillMaxHeight()
+            Modifier.offset { androidx.compose.ui.unit.IntOffset((pos() * w.toPx()).toInt(), 0) }.width(w).fillMaxHeight()
                 .shadow(4.dp, inner, ambientColor = cs.primary, spotColor = cs.primary).clip(inner).background(cs.primary),
         )
         Row(Modifier.fillMaxSize()) {
             labels.forEachIndexed { i, t ->
-                val near = (1f - kotlin.math.abs(pos - i)).coerceIn(0f, 1f)
                 Box(
                     Modifier.weight(1f).fillMaxHeight().clip(inner).clickable(remember { MutableInteractionSource() }, null) { select(i) },
                     Alignment.Center,
-                ) { Text(t, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = lerp(cs.onSurfaceVariant, cs.onPrimary, near)) }
+                ) {
+                    // màu chữ đọc vị trí lúc vẽ (ColorProducer) để vuốt tab không dựng lại thanh
+                    BasicText(t, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), color = {
+                        lerp(cs.onSurfaceVariant, cs.onPrimary, (1f - kotlin.math.abs(pos() - i)).coerceIn(0f, 1f))
+                    })
+                }
             }
         }
     }
