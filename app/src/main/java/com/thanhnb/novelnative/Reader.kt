@@ -230,7 +230,7 @@ fun ReaderScreen(s: Screen.Read) {
     LaunchedEffect(s.novelId, s.index) {
         runCatching { Api.requestToc(s.novelId) }
         if (Session.user != null) {
-            Api.aheadCount().let { n -> if (n > 0) runCatching { Api.requestTranslation(s.novelId, s.index + n, from = s.index) } }
+            if (!isDemo(s.novelId)) Api.aheadCount().let { n -> if (n > 0) runCatching { Api.requestTranslation(s.novelId, s.index + n, from = s.index) } }
             asking = false
         }
     }
@@ -239,7 +239,7 @@ fun ReaderScreen(s: Screen.Read) {
     val ch = l.res?.getOrNull()
     // chỉ ghi tiến độ khi chương có thật: lướt quá chương cuối không đẩy tiến độ vượt mục lục
     LaunchedEffect(s.novelId, s.index, ch != null) {
-        if (ch != null && Session.user != null) {
+        if (ch != null && Session.user != null && !isDemo(s.novelId)) {
             val n = peek<Novel>("novel", s.novelId) ?: peek<List<Novel>>("library", Session.user?.id)?.find { it.id == s.novelId } // không có cả hai (vào từ thông báo) → widget chỉ ẩn thanh tiến độ
             ContinueWidget.update(view.context, s.novelId, s.title, s.index, n?.chaptersSource ?: 0, n?.cover)
             runCatching { Api.saveProgress(s.novelId, s.index) }
@@ -439,7 +439,7 @@ fun ReaderScreen(s: Screen.Read) {
         CompositionLocalProvider(LocalContentColor provides fg) {
             Loaded(l, loading = { TextSkeleton() }) { c ->
                 when {
-                    Session.user == null -> NeedLogin("Đăng nhập để đọc truyện.")
+                    Session.user == null && !isDemo(s.novelId) -> NeedLogin("Đăng nhập để đọc truyện.")
                     c == null -> {
                         // quá chương cuối của mục lục → báo hết chương thay vì xoay "đang tải mục lục" mãi
                         val last = load("toc", s.novelId) { Api.toc(s.novelId) }.res?.getOrNull()?.lastOrNull()?.index

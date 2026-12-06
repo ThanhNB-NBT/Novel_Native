@@ -97,7 +97,7 @@ class MainActivity : ComponentActivity() {
     // chạm thông báo "chương dịch xong" → mở thẳng truyện đó; mở lại từ Gần đây (intent cũ) thì không
     private fun openFromNotification(i: Intent?) {
         val id = i?.getIntExtra(Notify.EXTRA_NOVEL, 0) ?: 0
-        if (id > 0 && i!!.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0)
+        if ((id > 0 || isDemo(id)) && i!!.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0)
             // widget "Đọc tiếp" gửi kèm chỉ số chương → vào thẳng màn đọc
             Nav.push(if (i.hasExtra(ContinueWidget.EXTRA_INDEX)) Screen.Read(id, i.getStringExtra(ContinueWidget.EXTRA_TITLE).orEmpty(), i.getIntExtra(ContinueWidget.EXTRA_INDEX, 0)) else Screen.Detail(id))
     }
@@ -123,6 +123,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // bản debug: ghi log mọi lần đọc/ghi đĩa trên main thread (logcat thẻ StrictMode) để soát ANR
+        if (BuildConfig.DEBUG) android.os.StrictMode.setThreadPolicy(android.os.StrictMode.ThreadPolicy.Builder().detectDiskReads().detectDiskWrites().penaltyLog().build())
         Prefs.init(this)
         Mascot.tier = Prefs.sp.getInt("mascot_tier", 0) // giữ bậc tiến hoá qua các lần mở app
         watchShake()

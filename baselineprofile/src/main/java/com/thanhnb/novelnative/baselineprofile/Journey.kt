@@ -1,5 +1,6 @@
 package com.thanhnb.novelnative.baselineprofile
 
+import android.content.Intent
 import androidx.benchmark.macro.MacrobenchmarkScope
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Until
@@ -9,6 +10,7 @@ const val PACKAGE = "com.thanhnb.novelnative"
 /**
  * Hành trình chỉ ĐỌC: app chạy trên server prod nên tuyệt đối không mở chương (ghi tiến độ + xếp hàng dịch),
  * không vào Tu Tiên (gọi RPC tu luyện). Tủ truyện → Khám phá (cuộn, mở Detail) → Lịch âm.
+ * Màn đọc thì đi qua truyện mẫu cứng ([readDemo]) — không chạm server.
  */
 fun MacrobenchmarkScope.browse() {
     device.wait(Until.hasObject(By.text("Khám phá")), 15_000)
@@ -26,6 +28,39 @@ fun MacrobenchmarkScope.browse() {
     tab("Lịch âm")
     scrollMain()
     tab("Tủ truyện")
+}
+
+/**
+ * Màn đọc với truyện mẫu cứng (Demo.kt, chỉ bản debug): không cần đăng nhập, không gọi server.
+ * Cuộn hết chương 1 sang chương 2 (nối chương), rồi đổi sang lật trang lật vài trang, trả lại chế độ cuộn.
+ */
+fun MacrobenchmarkScope.readDemo() {
+    startActivityAndWait(
+        Intent(Intent.ACTION_MAIN).setClassName(PACKAGE, "$PACKAGE.MainActivity")
+            .putExtra("novel", -1).putExtra("read_index", 1).putExtra("read_title", "Truyện mẫu"),
+    )
+    device.wait(Until.hasObject(By.textContains("Lâm Phong")), 10_000)
+    val x = device.displayWidth / 2
+    val (top, bottom) = device.displayHeight * 2 / 10 to device.displayHeight * 8 / 10
+    repeat(8) { device.swipe(x, bottom, x, top, 5); device.waitForIdle() }
+    if (readMode("Lật trang")) {
+        val y = device.displayHeight / 2
+        repeat(6) { device.swipe(device.displayWidth * 8 / 10, y, device.displayWidth * 2 / 10, y, 6); device.waitForIdle() }
+        readMode("Cuộn")
+    }
+}
+
+/** Mở Cài đặt đọc → chọn chế độ. Header ẩn khi cuộn xuống nên vuốt ngược một chút cho nó hiện. */
+private fun MacrobenchmarkScope.readMode(name: String): Boolean {
+    val x = device.displayWidth / 2
+    if (!device.hasObject(By.desc("Cài đặt đọc"))) { device.swipe(x, device.displayHeight * 4 / 10, x, device.displayHeight * 6 / 10, 10); device.waitForIdle() }
+    if (!device.hasObject(By.desc("Cài đặt đọc"))) { device.click(x, device.displayHeight / 2); device.waitForIdle() }
+    device.findObject(By.desc("Cài đặt đọc"))?.click() ?: return false
+    device.wait(Until.hasObject(By.text(name)), 3_000)
+    device.findObject(By.text(name))?.click() ?: return false
+    device.pressBack()
+    device.waitForIdle()
+    return true
 }
 
 private fun MacrobenchmarkScope.tab(name: String) {

@@ -48,6 +48,7 @@ object Gift {
 
     /** Các chương đã nhận quà của truyện (cult_claims, RLS chỉ trả dòng của mình). */
     suspend fun claimed(novelId: Int): Set<Int> {
+        if (isDemo(novelId)) return emptySet()
         val uid = Session.user?.id ?: return emptySet()
         val a = Api.get("cult_claims?select=chapter_index&user_id=eq.$uid&novel_id=eq.$novelId")
         return List(a.length()) { a.getJSONObject(it).optInt("chapter_index") }.toSet()

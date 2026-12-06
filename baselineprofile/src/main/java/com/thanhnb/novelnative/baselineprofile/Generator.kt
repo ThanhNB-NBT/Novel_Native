@@ -14,5 +14,6 @@ class Generator {
         pressHome()
         startActivityAndWait()
         browse()
+        readDemo()
     }
 }

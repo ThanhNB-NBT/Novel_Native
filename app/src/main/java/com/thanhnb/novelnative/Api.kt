@@ -426,7 +426,7 @@ object Api {
     )
 
     /** Mục lục đủ hết, kéo theo trang vượt trần 1000 dòng/query của PostgREST. */
-    suspend fun toc(novelId: Int): List<ChapterRef> = try { tocOnline(novelId) } catch (e: IOException) {
+    suspend fun toc(novelId: Int): List<ChapterRef> = if (isDemo(novelId)) demoToc() else try { tocOnline(novelId) } catch (e: IOException) {
         Offline.toc(novelId).ifEmpty { throw e }
     }
 
@@ -452,6 +452,7 @@ object Api {
     }
 
     suspend fun chapter(novelId: Int, index: Int): Chapter? {
+        if (isDemo(novelId)) return demoChapter(index)
         val row = try {
             get("chapters?select=chapter_index,title_vi,content_vi,translation_status,updated_at&novel_id=eq.$novelId&chapter_index=eq.$index&limit=1")
                 .objs().firstOrNull()
@@ -471,10 +472,11 @@ object Api {
     }
 
     /** Mở đọc = tín hiệu đọc thật → crawler tải mục lục đầy đủ cho truyện "lười". No-op nếu đã có. */
-    suspend fun requestToc(novelId: Int) = rpc("request_toc", "p_novel_id" to novelId)
+    suspend fun requestToc(novelId: Int) = if (isDemo(novelId)) "" else rpc("request_toc", "p_novel_id" to novelId)
     /** Xếp hàng dịch chương chưa dịch trong [from, upTo]. from ≤ 1 dùng RPC cũ; lớn hơn dùng request_translation_range (mig 139) để nhảy cóc không kéo theo cả đoạn giữa. */
     suspend fun requestTranslation(novelId: Int, upTo: Int, priority: Int = 5, from: Int = 1) =
-        if (from <= 1) rpc("request_translation", "p_novel_id" to novelId, "p_up_to" to upTo, "p_priority" to priority)
+        if (isDemo(novelId)) ""
+        else if (from <= 1) rpc("request_translation", "p_novel_id" to novelId, "p_up_to" to upTo, "p_priority" to priority)
         else rpc("request_translation_range", "p_novel_id" to novelId, "p_from" to from, "p_to" to upTo, "p_priority" to priority)
     private var aheadAt = 0L
     private var aheadN = 15
@@ -758,6 +760,7 @@ object Api {
     }
 
     suspend fun saveProgress(novelId: Int, index: Int) {
+        if (isDemo(novelId)) return
         val u = uid() ?: return
         val at = Instant.now().toString()
         // dirty_ = "chưa lên server": ghi trước khi gửi, gửi hụt (mất mạng) thì flushProgress đẩy bù
@@ -825,7 +828,7 @@ object Api {
     suspend fun deleteBookmark(id: Int) = rpc("delete_bookmark", "p_id" to id)
 
     /** Bản dịch đúng của thuật ngữ (truyện này + chung) để gạch chân khi đọc; trần 200 như Flutter. */
-    suspend fun glossary(novelId: Int): List<String> =
+    suspend fun glossary(novelId: Int): List<String> = if (isDemo(novelId)) demoTerms else
         get("glossary_terms?select=correct_vi&or=(novel_id.eq.$novelId,novel_id.is.null)&order=novel_id.nullslast&limit=1000").objs()
             .mapNotNull { it.str("correct_vi")?.trim()?.takeIf { v -> v.length >= 2 } }.take(200)
 
