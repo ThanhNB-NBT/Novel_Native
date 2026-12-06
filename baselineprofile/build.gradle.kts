@@ -5,7 +5,6 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 // shortcut: chạy trên bản debug (không R8) — khi bật android.builtInKotlin thì thử lại plugin để sinh từ bản release.
 plugins {
     id("com.android.test")
-    id("org.jetbrains.kotlin.android")
 }
 
 android {
