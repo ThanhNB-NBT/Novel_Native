@@ -54,7 +54,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -209,8 +211,6 @@ fun ReaderScreen(s: Screen.Read) {
     var msg by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(msg) { delay(3500); msg = null }
     val go = { i: Int -> if (i >= 1) { if (i > s.index) Mascot.react(OrbMood.Happy); Nav.replace(s.copy(index = i)) } }
-    // lật trang sang chương kế: chương sau mở ở trang đầu, chương trước mở ở trang cuối (đúng trang vừa lướt thấy)
-    val goPaged = { i: Int -> Prefs.setPercent(s.novelId, i, if (i > s.index) 0f else 1f); go(i) }
     val claims = load("gift_claims", s.novelId) { Gift.claimed(s.novelId) }
     var claimedNow by remember(s.novelId) { mutableStateOf(emptySet<Int>()) } // vừa nhận trong phiên, che độ trễ của lần tải lại
 
@@ -264,10 +264,19 @@ fun ReaderScreen(s: Screen.Read) {
     val shown = ch?.status == "done" && ch.paragraphs.isNotEmpty()
     // đổi chương (Nav.replace) dựng bản mới trước khi bản cũ bị huỷ → chỉ tắt khi đỉnh ngăn xếp không còn là màn đọc
     DisposableEffect(shown) { Mascot.reading = shown; onDispose { if (Nav.stack.last() !is Screen.Read) Mascot.reading = false } }
-    val terms = if (st.gloss) load("gloss", s.novelId) { Api.glossary(s.novelId) }.res?.getOrNull().orEmpty() else emptyList()
+    val rawTerms = if (st.gloss) load("gloss", s.novelId) { Api.glossary(s.novelId) }.res?.getOrNull().orEmpty() else emptyList()
+    val terms = remember(rawTerms) { glossTerms(rawTerms) } // chuẩn hoá + sort một lần, không phải mỗi đoạn
 
     var pct by remember { mutableFloatStateOf(Prefs.percent(s.novelId, s.index)) }
-    val setPct = { p: Float -> pct = p.coerceIn(0f, 1f); Prefs.setPercent(s.novelId, s.index, p) }
+    val setPct = { p: Float -> pct = p.coerceIn(0f, 1f) }
+    // ghi % khi đứng yên 1,5 giây hoặc rời chương (apply() mỗi đoạn cuộn qua ghi lại cả file prefs); stored = % đã ghi
+    val stored = remember { floatArrayOf(pct) }
+    fun store() { if (pct != stored[0]) { stored[0] = pct; Prefs.setPercent(s.novelId, s.index, pct) } }
+    LaunchedEffect(Unit) { snapshotFlow { pct }.collectLatest { delay(1500); store() } }
+    DisposableEffect(Unit) { onDispose { store() } }
+    // lật trang sang chương kế: chương sau mở ở trang đầu, chương trước mở ở trang cuối (đúng trang vừa lướt thấy)
+    // prefs mỗi truyện giữ một chương → bỏ lượt ghi chương này lúc rời màn, kẻo đè mất % vừa đặt cho chương kế
+    val goPaged = { i: Int -> stored[0] = pct; Prefs.setPercent(s.novelId, i, if (i > s.index) 0f else 1f); go(i) }
     // Bộ nhớ chỉ giữ chương trước · hiện tại · sau của truyện đang đọc; chương xa hơn bị xoá
     LaunchedEffect(s.novelId, s.index) {
         evictMemo { k -> k.firstOrNull() == "ch" && !(k[1] == s.novelId && (k[2] as Int) in s.index - 1..s.index + 1) }
@@ -293,8 +302,12 @@ fun ReaderScreen(s: Screen.Read) {
     // không dùng rememberLazyListState (tự lưu theo màn): quay lại chương đã xem sẽ khôi phục vị trí cũ (cuối chương) thay vì vị trí mang sang → bật qua lại hai chương mãi
     val list = remember { LazyListState(carry?.let { it.first + lead } ?: lead, carry?.second ?: 0) }
     val paras = ch?.paragraphs.orEmpty()
-    val hl = if (TtsPlayer.novelId == s.novelId && TtsPlayer.chapter == s.index) TtsPlayer.paraAt else -1
-    LaunchedEffect(hl) { if (hl >= 0 && !st.page) list.animateScrollToItem(leadNow + 1 + hl) } // cuộn theo đoạn đang đọc
+    // đoạn đã lưu ghi chú: derivedStateOf giữ nguyên Set khi ghi chú truyện khác đổi → ScrollChapter được skip
+    val notes = Notes.all(ctx)
+    val saved by remember(s.novelId, s.index) { derivedStateOf { notes.filter { it.novelId == s.novelId && it.chapter == s.index }.map { it.idx }.toSet() } }
+    // lambda: đọc paraAt ở đây làm cả màn đọc dựng lại mỗi lần TTS sang đoạn
+    val hl = { if (TtsPlayer.novelId == s.novelId && TtsPlayer.chapter == s.index) TtsPlayer.paraAt else -1 }
+    LaunchedEffect(Unit) { snapshotFlow(hl).collectLatest { if (it >= 0 && !st.page) list.animateScrollToItem(leadNow + 1 + it) } } // cuộn theo đoạn đang đọc
     LaunchedEffect(Unit) { // máy đọc tự sang chương sau → màn đọc đi theo
         snapshotFlow { TtsPlayer.chapter }.drop(1).collect { c -> if (TtsPlayer.novelId == s.novelId && c != s.index) go(c) }
     }
@@ -304,7 +317,7 @@ fun ReaderScreen(s: Screen.Read) {
     // Khôi phục vị trí đọc dở trong chương (lưu theo % số đoạn, khoá giống Flutter)
     LaunchedEffect(paras.size, st.page) {
         if (paras.isEmpty() || st.page) return@LaunchedEffect
-        val p = if (carry != null) 0f else Prefs.percent(s.novelId, s.index) // vào từ cuộn liền: list đã đứng đúng chỗ
+        val p = if (carry != null) 0f else pct // vào từ cuộn liền: list đã đứng đúng chỗ
         if (p > 0f) list.scrollToItem(leadNow + 1 + (p * paras.size).toInt().coerceAtMost(paras.size - 1))
         snapshotFlow { list.firstVisibleItemIndex to list.canScrollForward }.collectLatest { (i, more) ->
             setPct(if (!more) 1f else ((i - leadNow - 1).coerceAtLeast(0).toFloat() / paras.size))
@@ -395,7 +408,7 @@ fun ReaderScreen(s: Screen.Read) {
                             }
                             Orb(modifier = Modifier.padding(start = 6.dp).size(30.dp))
                         }
-                        Text("${(pct * 100).roundToInt()}%", Modifier.padding(end = 4.dp), style = monoStyle(11, fg.copy(alpha = 0.45f)))
+                        PctText({ pct }, fg)
                         val toggleTts = {
                             if (TtsPlayer.active) TtsPlayer.stop()
                             else if (paras.isNotEmpty()) scope.launch {
@@ -429,10 +442,11 @@ fun ReaderScreen(s: Screen.Read) {
                         }
                     }
                 }
-                // thanh tiến độ màu nhấn của app trên rãnh mờ
-                Box(Modifier.fillMaxWidth().height(2.5.dp).background(fg.copy(alpha = 0.08f))) {
-                    Box(Modifier.fillMaxWidth(pct.coerceIn(0f, 1f)).fillMaxHeight().background(MaterialTheme.colorScheme.primary, RoundedCornerShape(50)))
-                }
+                // thanh tiến độ màu nhấn của app trên rãnh mờ; đọc pct ở pha vẽ → cuộn không dựng lại header
+                val bar = MaterialTheme.colorScheme.primary
+                Box(Modifier.fillMaxWidth().height(2.5.dp).background(fg.copy(alpha = 0.08f)).drawBehind {
+                    drawRoundRect(bar, size = Size(size.width * pct.coerceIn(0f, 1f), size.height), cornerRadius = CornerRadius(size.height / 2))
+                })
             }
         }
         Box(Modifier.weight(1f)) {
@@ -470,7 +484,7 @@ fun ReaderScreen(s: Screen.Read) {
                             GiftButton(s.novelId, c.index, fg) { claimedNow = claimedNow + c.index; claims.reload() }
                         })
                         if (st.page) PagedChapter(c, st, body, title, terms, fg, insets, pageTurn, { pct }, setPct, goPaged, prev, next, hl, { p, off -> hitAt = off; menuPara = p }, giftUi) {}
-                        else ScrollChapter(c, st, body, title, terms, fg, insets, list, hl, go, giftUi?.let { after to it }, prev, next, { k, off -> scrollCarry = k to off; autoCarry = auto; go(s.index + 1) }, { k, off -> scrollCarry = k to off; go(s.index - 1) }, Notes.all(ctx).filter { it.novelId == s.novelId && it.chapter == s.index }.map { it.idx }.toSet()) { p, off -> hitAt = off; menuPara = p }
+                        else ScrollChapter(c, st, body, title, terms, fg, insets, list, hl, go, giftUi?.let { after to it }, prev, next, { k, off -> scrollCarry = k to off; autoCarry = auto; go(s.index + 1) }, { k, off -> scrollCarry = k to off; go(s.index - 1) }, saved) { p, off -> hitAt = off; menuPara = p }
                     }
                 }
             }
@@ -516,13 +530,21 @@ fun ReaderScreen(s: Screen.Read) {
 }
 
 
+/** % đọc ở header: composable riêng nhận lambda → cuộn chỉ dựng lại chữ này, không cả header. */
+@Composable
+private fun PctText(pct: () -> Float, fg: Color) =
+    Text("${(pct() * 100).roundToInt()}%", Modifier.padding(end = 4.dp), style = monoStyle(11, fg.copy(alpha = 0.45f)))
+
+/** Chuẩn hoá danh sách thuật ngữ cho [glossRanges]: bỏ khoảng trắng, bỏ term < 2 ký tự, bỏ trùng, dài trước. */
+internal fun glossTerms(terms: List<String>) = terms.map { it.trim() }.filter { it.length >= 2 }.distinct().sortedByDescending { it.length }
+
 /**
  * Vị trí thuật ngữ trong [text] — luật giống glossaryRanges của Flutter: khớp theo ranh giới từ,
- * phân biệt hoa/thường, term dài thắng trước, không chồng lấn, trần [max] chỗ mỗi đoạn.
+ * phân biệt hoa/thường, term dài thắng trước, không chồng lấn, trần [max] chỗ mỗi đoạn. [terms] đã qua [glossTerms].
  */
 internal fun glossRanges(text: String, terms: List<String>, max: Int = 60): List<Pair<Int, Int>> {
     val out = mutableListOf<Pair<Int, Int>>()
-    for (t in terms.map { it.trim() }.filter { it.length >= 2 }.distinct().sortedByDescending { it.length }) {
+    for (t in terms) {
         var from = 0
         while (out.size < max) {
             val i = text.indexOf(t, from)

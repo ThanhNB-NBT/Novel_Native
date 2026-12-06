@@ -34,7 +34,20 @@ import java.io.File
  * và chương đọc online của truyện đã tải được ghi đè xuống để bản offline không cũ.
  */
 object Offline {
-    private lateinit var db: SQLiteDatabase
+    // mở lười ở lần truy vấn đầu (luôn trong io{}/scope IO) → onCreate khỏi mở SQLite trên main
+    private val db: SQLiteDatabase by lazy {
+        object : SQLiteOpenHelper(app, "offline.db", null, 1) {
+            override fun onCreate(d: SQLiteDatabase) {
+                // json = nguyên dòng novels từ server, để Api.novel() dựng lại Novel khi mất mạng
+                d.execSQL("create table novels(novel_id integer primary key, json text not null, downloaded_at integer not null)")
+                d.execSQL(
+                    "create table chapters(novel_id integer not null, chapter_index integer not null, title_vi text, " +
+                        "content_vi text, updated_at text, primary key(novel_id, chapter_index))",
+                )
+            }
+            override fun onUpgrade(d: SQLiteDatabase, old: Int, new: Int) = Unit
+        }.writableDatabase
+    }
     private lateinit var file: File
     private lateinit var app: Context
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -48,20 +61,9 @@ object Offline {
         private set
 
     fun init(c: Context) {
-        if (::db.isInitialized) return
+        if (::app.isInitialized) return
         app = c.applicationContext
         file = app.getDatabasePath("offline.db")
-        db = object : SQLiteOpenHelper(app, "offline.db", null, 1) {
-            override fun onCreate(d: SQLiteDatabase) {
-                // json = nguyên dòng novels từ server, để Api.novel() dựng lại Novel khi mất mạng
-                d.execSQL("create table novels(novel_id integer primary key, json text not null, downloaded_at integer not null)")
-                d.execSQL(
-                    "create table chapters(novel_id integer not null, chapter_index integer not null, title_vi text, " +
-                        "content_vi text, updated_at text, primary key(novel_id, chapter_index))",
-                )
-            }
-            override fun onUpgrade(d: SQLiteDatabase, old: Int, new: Int) = Unit
-        }.writableDatabase
     }
 
     private suspend fun <T> io(block: () -> T) = withContext(Dispatchers.IO) { block() }
