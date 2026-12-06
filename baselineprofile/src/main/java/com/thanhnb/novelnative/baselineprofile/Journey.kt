@@ -18,8 +18,9 @@ fun MacrobenchmarkScope.browse() {
     device.waitForIdle()
     scrollMain()
     // Detail chỉ GET. Nhấn thẻ truyện ("702 chương"), KHÔNG nhấn "Đọc ngay" ở banner (mở chương)
-    device.findObject(By.textEndsWith(" chương"))?.let {
-        it.click()
+    // bìa thu lên khi cuộn → Compose dựng lại nút, UiObject2 cũ hay StaleObjectException: chờ yên rồi tìm lại, thử 3 lần
+    device.waitForIdle()
+    if ((1..3).any { runCatching { device.findObject(By.textEndsWith(" chương"))!!.click() }.isSuccess }) {
         device.waitForIdle()
         scrollMain()
         device.pressBack()

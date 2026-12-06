@@ -1,7 +1,7 @@
-# Đo khởi động + khung hình (baselineprofile/.../Bench.kt) trên máy ảo/máy thật đang cắm. ~10 phút.
+﻿# Đo khởi động + khung hình (baselineprofile/.../Bench.kt) trên máy ảo/máy thật đang cắm. ~10 phút.
 # Kết quả: baselineprofile/build/outputs/connected_android_test_additional_output/**/*benchmarkData.json
 # Dùng: .\tools\bench.ps1   (so trước/sau: chạy trên cùng máy, cùng trạng thái đăng nhập)
-$ErrorActionPreference = 'Stop'
+# không đặt ErrorActionPreference=Stop: gradlew ghi cảnh báo ra stderr, PowerShell 5.1 coi là lỗi
 Set-Location (Split-Path $PSScriptRoot)
 $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
 .\gradlew.bat :baselineprofile:connectedDebugAndroidTest `
