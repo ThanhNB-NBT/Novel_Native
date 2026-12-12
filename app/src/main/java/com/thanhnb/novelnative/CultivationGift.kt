@@ -9,8 +9,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -32,19 +30,6 @@ object Gift {
     /** Chỉ số đoạn mà nút quà nằm dưới; -1 nếu chương này không có quà. */
     fun after(uid: String?, novelId: Int, index: Int, paras: Int): Int =
         if (uid == null || paras <= 0 || !at(uid, novelId, index)) -1 else hash(uid, novelId, index) % paras
-
-    private val Flavors = listOf(
-        "Khe đá ven đường lóe hào quang, bên trong giấu một vật…",
-        "Một tiền bối ẩn cư để lại cơ duyên cho kẻ hữu duyên…",
-        "Đọc tới đây tâm cảnh chợt thông suốt, trời giáng linh vật…",
-        "Con cá chép trong hồ nhả ra một vật lấp lánh…",
-        "Sương tan, dưới gốc tùng cổ lộ ra bảo vật…",
-        "Tiếng chuông xa vọng, trước mặt hiện ra chiếc rương nhỏ…",
-        "Lật tảng đá phủ rêu, hiện ra di vật của tán tu vô danh…",
-        "Linh khí quanh thân ngưng tụ, hóa thành vật thực…",
-    )
-
-    fun flavor(uid: String, novelId: Int, index: Int) = Flavors[hash(uid, novelId, index) % Flavors.size]
 
     /** Các chương đã nhận quà của truyện (cult_claims, RLS chỉ trả dòng của mình). */
     suspend fun claimed(novelId: Int): Set<Int> {
@@ -83,24 +68,14 @@ fun GiftButton(novelId: Int, index: Int, fg: Color, onClaimed: () -> Unit) {
             Text("Cơ duyên hé mở — nhận bảo vật", Modifier.padding(start = 8.dp))
         }
     }
-    got?.let { it ->
+    // Không chặn việc đọc bằng popup: linh thú báo rồi đồ tự vào kho.
+    LaunchedEffect(got) {
+        val it = got ?: return@LaunchedEffect
         val grade = it.optInt("grade", 1)
-        val type = it.optString("type")
-        AlertDialog(
-            { got = null; onClaimed() }, containerColor = cs.card,
-            title = { Text("Cơ duyên!") },
-            text = {
-                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(Gift.flavor(Session.user?.id.orEmpty(), novelId, index), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-                    ItemGlory(it)
-                    Text(it.optString("name"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text("${typeLabel(type)} · phẩm ${GradeNames.getOrElse(grade - 1) { "?" }}", color = gradeColor(grade), style = MaterialTheme.typography.labelMedium)
-                    Text(it.optString("descr"), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall)
-                    if (it.strOrNull("halo") != null) Text("Thiên cơ hiển lộ — đắc Tiên trận!", color = Color(0xFFFFA000), style = MaterialTheme.typography.labelMedium)
-                }
-            },
-            confirmButton = { TextButton({ got = null; onClaimed() }) { Text("Thu vào kho") } },
-        )
+        val halo = if (it.strOrNull("halo") != null) " Còn đắc cả Tiên trận!" else ""
+        Mascot.say("Nhận được ${it.optString("name")} (phẩm ${GradeNames.getOrElse(grade - 1) { "?" }})!$halo", if (grade >= 4) OrbMood.Wow else OrbMood.Cheer)
+        got = null
+        onClaimed()
     }
     err?.let { m -> AlertDialog({ err = null }, containerColor = cs.card, text = { Text(m) }, confirmButton = { TextButton({ err = null }) { Text("OK") } }) }
 }
