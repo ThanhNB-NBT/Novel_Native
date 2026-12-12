@@ -37,4 +37,17 @@ class ThemeContrastTest {
         fails.groupBy { it.take(20).trim() }.forEach { (k, v) -> println("$k: ${v.size} tổ hợp, vd: ${v.first().drop(20)}") }
         assertTrue("${fails.size} cặp màu không đạt:\n" + fails.take(40).joinToString("\n"), fails.isEmpty())
     }
+
+    /** Màn đọc dùng bảng màu riêng: chữ phụ (%, thanh TTS, gợi ý tự cuộn — cả trên viên nền 0.08) ≥ 4.5:1, icon thanh trên ≥ 3:1. */
+    @Test fun readerDimInkIsReadable() {
+        val fails = readerColors.flatMap { r ->
+            val pill = r.fg.copy(.08f).compositeOver(r.bg)
+            listOf(
+                "chữ phụ" to (contrast(r.fg.copy(READER_DIM_TEXT).compositeOver(r.bg), r.bg) to 4.5f),
+                "chữ trên viên" to (contrast(r.fg.copy(READER_DIM_TEXT).compositeOver(pill), pill) to 4.5f),
+                "icon" to (contrast(r.fg.copy(READER_DIM_ICON).compositeOver(r.bg), r.bg) to 3f),
+            ).filter { it.second.first < it.second.second }.map { "${r.name} ${it.first}: %.2f".format(it.second.first) }
+        }
+        assertTrue(fails.joinToString("\n"), fails.isEmpty())
+    }
 }

@@ -412,7 +412,7 @@ class TtsService : Service() {
 /** Thanh điều khiển đáy màn đọc — chỉ dựng khi máy đọc đang chạy cho truyện này. */
 @Composable
 fun TtsBar(fg: Color, bg: Color, openSheet: () -> Unit) {
-    val dim = fg.copy(alpha = 0.6f)
+    val dim = fg.copy(alpha = READER_DIM_TEXT)
     Row(Modifier.fillMaxWidth().background(bg).navigationBarsPadding().padding(horizontal = 8.dp).height(52.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton({ if (TtsPlayer.playing) TtsPlayer.pause() else TtsPlayer.resume() }) {
             Icon(if (TtsPlayer.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (TtsPlayer.playing) "Tạm dừng" else "Tiếp tục", tint = fg)

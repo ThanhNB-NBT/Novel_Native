@@ -108,6 +108,10 @@ import kotlin.math.roundToInt
 /** Màu nền/chữ khi đọc — chép readerColors của Flutter, GIỮ thứ tự vì rd_light/rd_dark lưu theo index. */
 internal class RColor(val name: String, val bg: Color, val fg: Color)
 
+/** Độ đậm của chữ/icon phụ trên nền đọc: nền Sepia khó nhất, chữ cần 0.76 (4.5:1), icon 0.59 (3:1). ThemeContrastTest canh. */
+internal const val READER_DIM_TEXT = 0.8f
+internal const val READER_DIM_ICON = 0.62f
+
 internal val readerColors = listOf(
     RColor("Sáng", Color(0xFFFAF6EF), Color(0xFF2B2620)),
     RColor("Trắng", Color(0xFFFFFFFF), Color(0xFF1F1F1F)),
@@ -396,7 +400,7 @@ fun ReaderScreen(s: Screen.Read) {
         AnimatedVisibility(!auto) {
             Column(Modifier.background(bg).statusBarsPadding()) {
                 Row(Modifier.fillMaxWidth().height(46.dp), verticalAlignment = Alignment.CenterVertically) {
-                    CompositionLocalProvider(LocalContentColor provides fg.copy(alpha = 0.55f)) {
+                    CompositionLocalProvider(LocalContentColor provides fg.copy(alpha = READER_DIM_ICON)) {
                         IconButton(Nav::pop) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Quay lại", Modifier.size(20.dp)) }
                         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                             Row(
@@ -496,7 +500,7 @@ fun ReaderScreen(s: Screen.Read) {
             "Đang tự cuộn · chạm để dừng",
             Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 12.dp)
                 .background(fg.copy(alpha = 0.08f), RoundedCornerShape(50)).padding(14.dp, 6.dp),
-            color = fg.copy(alpha = 0.6f), fontSize = 12.sp, fontFamily = Jakarta,
+            color = fg.copy(alpha = READER_DIM_TEXT), fontSize = 12.sp, fontFamily = Jakarta,
         )
         msg?.let {
             Snackbar(
@@ -533,7 +537,7 @@ fun ReaderScreen(s: Screen.Read) {
 /** % đọc ở header: composable riêng nhận lambda → cuộn chỉ dựng lại chữ này, không cả header. */
 @Composable
 private fun PctText(pct: () -> Float, fg: Color) =
-    Text("${(pct() * 100).roundToInt()}%", Modifier.padding(end = 4.dp), style = monoStyle(11, fg.copy(alpha = 0.45f)))
+    Text("${(pct() * 100).roundToInt()}%", Modifier.padding(end = 4.dp), style = monoStyle(11, fg.copy(alpha = READER_DIM_TEXT)))
 
 /** Chuẩn hoá danh sách thuật ngữ cho [glossRanges]: bỏ khoảng trắng, bỏ term < 2 ký tự, bỏ trùng, dài trước. */
 internal fun glossTerms(terms: List<String>) = terms.map { it.trim() }.filter { it.length >= 2 }.distinct().sortedByDescending { it.length }
