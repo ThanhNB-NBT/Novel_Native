@@ -312,7 +312,8 @@ private fun Dock(unread: Int, glass: HazeState, pos: () -> Float, modifier: Modi
     val shape = RoundedCornerShape(DockH / 2)
     // Kính mờ kiểu ColorOS 17 (đối chiếu ảnh Ảnh + App Store, sáng/tối 15/12): xám TRUNG TÍNH (không ngả kem/nâu theo nền app),
     // nhoè mạnh để phía sau chỉ còn loang màu, viền sáng mảnh, bóng mềm. Dùng haze-blur: hazeGlass không vẽ gì trên máy thật.
-    val tint = if (dark) Color(0xFF26262A).copy(alpha = .78f) else Color(0xFFF6F6F7).copy(alpha = .74f)
+    // phủ vừa đủ để chữ trên dock đọc được, còn lại để màu phía sau (đã nhoè) loang lên như ColorOS
+    val tint = if (dark) Color(0xFF1E1E21).copy(alpha = .5f) else Color(0xFFF7F7F8).copy(alpha = .56f)
     val style = remember(dark) {
         HazeBlurStyle {
             blurRadius(40.dp); noiseFactor(0f); backgroundColor(if (dark) Color(0xFF101012) else Color.White)
