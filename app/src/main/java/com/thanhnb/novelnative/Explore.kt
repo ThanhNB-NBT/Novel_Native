@@ -64,7 +64,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlin.math.absoluteValue
 
-private fun open(n: Novel) = openNovel(n)
+private fun open(n: Novel, from: String) = openNovel(n, from)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -127,7 +127,7 @@ private fun HeroCarousel(items: List<Novel>) {
             // đọc vị trí pager trong graphicsLayer (pha vẽ) để vuốt không dựng lại trang
             fun delta() = ((pager.currentPage - page) + pager.currentPageOffsetFraction).coerceIn(-1f, 1f)
             val amb by animateColorAsState(rememberAmbient(n.cover).let { it ?: Color.Gray.copy(alpha = 0f) }, tween(500), label = "heroAmb")
-            Box(Modifier.fillMaxSize().clipToBounds().bounceClick { open(n) }) {
+            Box(Modifier.fillMaxSize().clipToBounds().bounceClick { open(n, "hero") }) {
                 // giảm bão hoà để bìa rực (hồng, cam) không nhuộm cả trang; đáy mờ dần thành trong suốt → luôn liền với nền trang
                 Box(
                     Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
@@ -145,7 +145,7 @@ private fun HeroCarousel(items: List<Novel>) {
                 }
                 Column(Modifier.fillMaxSize().statusBarsPadding().padding(top = 78.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Cover(
-                        n.cover, 132.dp, 185.dp, label = n.title, flat = true,
+                        n.cover, 132.dp, 185.dp, label = n.title, flat = true, share = "hero:${n.id}",
                         modifier = Modifier
                             .graphicsLayer { val delta = delta(); translationX = delta * 90.dp.toPx(); val s = 1 - .16f * delta.absoluteValue; scaleX = s; scaleY = s; rotationY = delta * -28f; cameraDistance = 14f * density; alpha = 1f - .4f * delta.absoluteValue }
                             .shadow(24.dp, RoundedCornerShape(10.dp), ambientColor = cs.primary, spotColor = cs.primary),
@@ -196,8 +196,8 @@ private fun Spotlight(s: Section, items: List<Novel>) = Column {
     SectionHeader(s.title) { Nav.push(Screen.More(s)) }
     LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         items(items, key = { it.id }) { n ->
-            Column(Modifier.width(92.dp).bounceClick { open(n) }) {
-                Cover(n.cover, 92.dp, 128.dp, label = n.title)
+            Column(Modifier.width(92.dp).bounceClick { open(n, "spot${s.title}") }) {
+                Cover(n.cover, 92.dp, 128.dp, label = n.title, share = "spot${s.title}:${n.id}")
                 Spacer(Modifier.height(7.dp))
                 Text(n.title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis, minLines = 2)
                 Text("${n.chaptersSource} chương", Modifier.padding(top = 2.dp), style = monoStyle(10, MaterialTheme.colorScheme.onSurfaceVariant))
@@ -212,9 +212,9 @@ private fun Rail(title: String, onMore: (() -> Unit)?, items: List<Novel>) = Col
     SectionHeader(title, onMore)
     LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         items(items, key = { it.id }) { n ->
-            Column(Modifier.width(132.dp).bounceClick { open(n) }) {
+            Column(Modifier.width(132.dp).bounceClick { open(n, "rail$title") }) {
                 Box {
-                    Cover(n.cover, 132.dp, 185.dp, label = n.title)
+                    Cover(n.cover, 132.dp, 185.dp, label = n.title, share = "rail$title:${n.id}")
                     Row(
                         Modifier.align(Alignment.BottomStart).padding(6.dp).background(Color.Black.copy(.55f), RoundedCornerShape(7.dp)).padding(horizontal = 6.dp, vertical = 3.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -239,12 +239,12 @@ private fun Ranking(s: Section, items: List<Novel>) = Column {
     SectionHeader(s.title) { Nav.push(Screen.More(s)) }
     PaperCard(Modifier.padding(horizontal = 16.dp).fillMaxWidth()) { Column(Modifier.padding(vertical = 6.dp)) { items.forEachIndexed { i, n ->
         if (i > 0) HorizontalDivider(Modifier.padding(start = 62.dp, end = 16.dp), color = cs.outlineVariant.copy(.5f))
-        Row(Modifier.fillMaxWidth().bounceClick { open(n) }.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().bounceClick { open(n, "rank${s.title}") }.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 "${i + 1}", Modifier.width(34.dp), style = MaterialTheme.typography.headlineMedium,
                 fontStyle = FontStyle.Italic, fontWeight = FontWeight.ExtraBold, color = if (i < 3) cs.primary else cs.onSurfaceVariant.copy(.45f),
             )
-            Cover(n.cover, 46.dp, 64.dp, label = n.title)
+            Cover(n.cover, 46.dp, 64.dp, label = n.title, share = "rank${s.title}:${n.id}")
             Column(Modifier.weight(1f).padding(start = 12.dp)) {
                 Text(n.title, style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.5.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(3.dp))
@@ -261,8 +261,8 @@ private fun PosterRail(s: Section, items: List<Novel>) = Column {
     SectionHeader(s.title) { Nav.push(Screen.More(s)) }
     LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         items(items, key = { it.id }) { n ->
-            Box(Modifier.bounceClick { open(n) }) {
-                Cover(n.cover, 130.dp, 182.dp, label = n.title)
+            Box(Modifier.bounceClick { open(n, "poster${s.title}") }) {
+                Cover(n.cover, 130.dp, 182.dp, label = n.title, share = "poster${s.title}:${n.id}")
                 Box(Modifier.matchParentSize().clip(RoundedCornerShape(8.dp)).background(Brush.verticalGradient(0.35f to Color.Transparent, 1f to Color.Black.copy(.9f))))
                 if (n.source.isNotEmpty()) SourceBadge(n.source, Modifier.align(Alignment.TopStart).padding(8.dp))
                 Column(Modifier.align(Alignment.BottomStart).width(130.dp).padding(8.dp)) {
@@ -372,7 +372,7 @@ fun SearchScreen() {
                 if (q.isNotBlank()) OutlinedButton({ if (Session.user == null) Nav.push(Screen.Login) else reqQuery = q.trim() }) { Text("Yêu cầu tìm truyện này") }
             }
             else -> LazyColumn(contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
-                items(r.getOrThrow(), key = { it.id }) { n -> NovelRow(n, onClick = { if (q.isNotBlank()) history = SearchHistory.add(q); openNovel(n) }) }
+                items(r.getOrThrow(), key = { it.id }) { n -> NovelRow(n, onClick = { if (q.isNotBlank()) history = SearchHistory.add(q); openNovel(n, "row") }) }
                 if (more) item {
                     if (moreErr != null) Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(friendly(moreErr), style = MaterialTheme.typography.bodyMedium)

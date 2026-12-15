@@ -42,6 +42,7 @@ object OfflineVoice {
     /** Mã giọng: "offline:<gói>" (người đọc 0) hoặc "offline:<gói>:<sid>". Giữ "offline:vais1000" như bản trước. */
     fun idOf(pack: Pack, sid: Int) = if (sid == 0) "offline:${pack.id}" else "offline:${pack.id}:$sid"
     fun isOffline(id: String?) = id?.startsWith("offline:") == true
+    fun samePack(a: String?, b: String?) = isOffline(a) && isOffline(b) && a!!.split(":")[1] == b!!.split(":")[1]
     private fun parse(id: String): Pair<Pack, Int>? {
         val p = id.removePrefix("offline:").split(":")
         val pack = packs.firstOrNull { it.id == p[0] } ?: return null

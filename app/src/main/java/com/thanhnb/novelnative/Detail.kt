@@ -1,5 +1,8 @@
 package com.thanhnb.novelnative
 
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.ui.graphics.MeshGradientPainter
+import androidx.compose.ui.draw.paint
 import android.app.Activity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -100,6 +103,7 @@ fun DetailScreen(id: Int) {
     var desc by remember { mutableStateOf(false) }
     var asc by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
+    var recap by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(msg) { kotlinx.coroutines.delay(2500); msg = null }
     val cs = MaterialTheme.colorScheme
@@ -137,10 +141,22 @@ fun DetailScreen(id: Int) {
                     override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource) = if (available.y > 0) Offset(0f, shift(available.y)) else Offset.Zero
                 }
             }
+            // nền mesh gradient: 9 màu lấy từ lưới 3×3 trên bìa, loang mềm như ColorOS; phủ dần màu giấy xuống dưới
+            val meshColors = rememberCoverMesh(n.cover)
+            val mesh = remember(meshColors) {
+                meshColors?.let { m ->
+                    MeshGradientPainter(2, 2, true) {
+                        for (r in 0..2) for (c in 0..2) {
+                            val p = if (r == 1 && c == 1) Offset(.58f, .42f) else Offset(c / 2f, r / 2f) // đỉnh giữa lệch nhẹ: loang tự nhiên, không ra lưới đều
+                            setVertex(r, c, p, m[r * 3 + c])
+                        }
+                    }
+                }
+            }
             BoxWithConstraints(
-                Modifier.fillMaxSize().clipToBounds().nestedScroll(conn).background(
-                    Brush.verticalGradient(listOf((amb ?: Color.Transparent).copy(alpha = if (dark) .16f else .2f), Color.Transparent), endY = 2200f),
-                ),
+                Modifier.fillMaxSize().clipToBounds().nestedScroll(conn)
+                    .then(if (mesh != null) Modifier.paint(mesh, contentScale = ContentScale.FillBounds, alpha = if (dark) .2f else .26f).background(Brush.verticalGradient(listOf(Color.Transparent, cs.background), endY = 2200f))
+                    else Modifier.background(Brush.verticalGradient(listOf((amb ?: Color.Transparent).copy(alpha = if (dark) .16f else .2f), Color.Transparent), endY = 2200f))),
             ) {
             val pageH = with(density) { (constraints.maxHeight - top - tabsH).coerceAtLeast(0).toDp() }
             // thu gần hết: dải còn sót dưới thanh trạng thái phủ dần màu giấy, icon thanh trạng thái đổi theo nền
@@ -387,6 +403,14 @@ fun DetailScreen(id: Int) {
                         Text(if (cur != null) "Đọc tiếp chương $cur" else "Đọc truyện", color = cs.onPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp, fontFamily = Jakarta)
                     }
                 }
+                // đã đọc qua ít nhất một chương: nút tóm tắt các chương đã đọc (không lộ phần sau)
+                if (uid != null && (cur ?: 0) > 1) {
+                    Spacer(Modifier.width(12.dp))
+                    Surface({ recap = true }, Modifier.size(46.dp), shape = CircleShape, color = cs.surfaceContainerHighest, shadowElevation = 6.dp) {
+                        Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.History, "Chuyện tới đâu rồi", tint = cs.primary) }
+                    }
+                    if (recap) RecapSheet(n.id, cur!! - 1) { recap = false }
+                }
                 Spacer(Modifier.width(12.dp))
                 val followed = inLib.res?.getOrNull() == true
                 Surface(
@@ -513,7 +537,7 @@ private fun Header(n: Novel, tail: Color) {
         Column(Modifier.statusBarsPadding()) {
             IconButton(Nav::pop) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Quay lại", tint = Color.White) }
             Row(Modifier.padding(20.dp, 8.dp, 20.dp, 0.dp), verticalAlignment = Alignment.Bottom) {
-                Cover(n.cover, 124.dp, 174.dp, Modifier.holo(), label = n.title)
+                Cover(n.cover, 124.dp, 174.dp, Modifier.holo(), label = n.title, share = SharedCover.key?.takeIf { it.substringAfterLast(':') == "${n.id}" })
                 Column(Modifier.weight(1f).padding(start = 16.dp)) {
                     Text(n.title, style = MaterialTheme.typography.headlineSmall, color = Color.White, fontWeight = FontWeight.ExtraBold, maxLines = 3, overflow = TextOverflow.Ellipsis)
                     Spacer(Modifier.height(6.dp))

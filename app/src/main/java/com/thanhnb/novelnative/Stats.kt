@@ -1,5 +1,6 @@
 package com.thanhnb.novelnative
 
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -40,9 +41,20 @@ fun StatsScreen(onBack: (() -> Unit)? = null) {
     val today = LocalDate.now()
     Column(Modifier.fillMaxSize()) {
         PageHeader("Thống kê", "Nhật ký đọc", "數", back = onBack == null, plain = onBack != null) {
+            IconButton({ Nav.push(Screen.Wrapped) }) { Icon(Icons.Rounded.AutoAwesome, "Tổng kết năm") }
             if (onBack != null) IconButton(onBack) { Icon(Icons.Rounded.Close, "Đóng") }
         }
         Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp, 4.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            // tháng 12 và nửa đầu tháng 1: mời xem tổng kết năm
+            if (today.monthValue == 12 || (today.monthValue == 1 && today.dayOfMonth <= 15)) PaperCard(Modifier.fillMaxWidth(), onClick = { Nav.push(Screen.Wrapped) }) {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.AutoAwesome, null, tint = cs.primary)
+                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                        Text("Tổng kết năm đã sẵn sàng", style = MaterialTheme.typography.titleMedium)
+                        Text("Xem lại một năm đọc truyện, chia sẻ thành ảnh", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+            }
             PaperCard(Modifier.fillMaxWidth()) { StatsCard(stats?.first ?: 0, stats?.second ?: 0, Api.liveStreak(prof)) }
             if (days.isEmpty()) Empty("Đọc vài chương để bắt đầu có số liệu")
             else {

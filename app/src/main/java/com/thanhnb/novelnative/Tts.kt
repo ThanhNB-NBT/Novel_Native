@@ -63,6 +63,9 @@ object TtsPlayer {
     var rate by mutableFloatStateOf(1f) // 1 = tốc độ chuẩn của máy
         private set
     var voice by mutableStateOf<String?>(null); private set
+    /** Giọng riêng cho lời thoại (người đọc khác CÙNG gói offline với [voice]); null = đọc như lời dẫn. */
+    var dialogVoice by mutableStateOf<String?>(null); private set
+    fun pickDialog(id: String?) { dialogVoice = id; Prefs.sp.edit().putString("tts_dialog_voice", id).apply() }
     /** Hẹn giờ tắt: 0 = tắt · -1 = hết chương này · n = n phút. [sleepLeft] = số ms còn lại (chỉ khi hẹn theo phút). */
     var sleepSel by mutableIntStateOf(0); private set
     var sleepLeft by mutableLongStateOf(0L); private set
@@ -162,6 +165,7 @@ object TtsPlayer {
     private suspend fun ensure(c: Context): String? {
         ctx = c.applicationContext
         rate = Prefs.sp.getFloat("tts_rate", 1f)
+        dialogVoice = Prefs.sp.getString("tts_dialog_voice", null)
         OfflineVoice.check(c)
         val saved = Prefs.sp.getString("tts_voice", null)
         if (OfflineVoice.ready(saved)) { voice = saved; return null }
@@ -306,13 +310,18 @@ object TtsPlayer {
             for (i in startAt until paras.size) {
                 at = i
                 paraAt = i - lead
-                val offline = OfflineVoice.isOffline(voice)
+                val v = voice
+                val offline = OfflineVoice.isOffline(v)
                 val max = if (offline) 300 else 3000 // offline sinh xong cả khối mới phát → khối ngắn cho đỡ chờ
-                val cs = chunks(paras[i], max)
-                for ((k, chunk) in cs.withIndex()) {
-                    if (offline) (cs.getOrNull(k + 1) ?: paras.getOrNull(i + 1)?.let { chunks(it, max).first() })
-                        ?.let { OfflineVoice.prefetch(ctx!!, voice!!, it, rate) }
-                    if (!say(chunk)) { stop(); return } // engine lỗi → tắt gọn thay vì kẹt im
+                // lời thoại đổi người đọc: chỉ khi cùng gói offline (khác gói = nạp thêm một engine, chậm + tốn RAM)
+                val dv = dialogVoice?.takeIf { offline && it != v && OfflineVoice.samePack(it, v) }
+                fun segs(p: String) = (if (dv != null) dialogSplit(p) else listOf(p to false))
+                    .flatMap { (t, talk) -> chunks(t, max).map { it to if (talk) dv else v } }
+                val cs = segs(paras[i])
+                for ((k, seg) in cs.withIndex()) {
+                    if (offline) (cs.getOrNull(k + 1) ?: paras.getOrNull(i + 1)?.let { segs(it).firstOrNull() })
+                        ?.let { (t, id) -> OfflineVoice.prefetch(ctx!!, id!!, t, rate) }
+                    if (!say(seg.first, seg.second)) { stop(); return } // engine lỗi → tắt gọn thay vì kẹt im
                 }
             }
             paraAt = -1
@@ -322,8 +331,8 @@ object TtsPlayer {
         }
     }
 
-    private suspend fun say(text: String): Boolean {
-        voice?.takeIf(OfflineVoice::isOffline)?.let { return OfflineVoice.say(ctx ?: return false, it, text, rate) }
+    private suspend fun say(text: String, id: String? = voice): Boolean {
+        id?.takeIf(OfflineVoice::isOffline)?.let { return OfflineVoice.say(ctx ?: return false, it, text, rate) }
         val t = tts ?: return false
         t.setSpeechRate(rate)
         val d = CompletableDeferred<Boolean>()
@@ -503,6 +512,20 @@ private fun OfflinePack(p: OfflineVoice.Pack) {
             IconButton({ TtsPlayer.preview(id) }) { Icon(Icons.Rounded.PlayCircleOutline, "Nghe thử $name", tint = cs.primary) }
         }
     }
+    // gói nhiều người đọc + đang dùng gói này: chọn người đọc riêng cho lời thoại trong ngoặc kép
+    val cur = TtsPlayer.voice
+    if (has && p.voices.size > 1 && cur != null && OfflineVoice.samePack(cur, OfflineVoice.idOf(p, 0))) {
+        Text("Lời thoại (trong ngoặc kép)", Modifier.padding(top = 4.dp), style = MaterialTheme.typography.labelMedium)
+        @OptIn(ExperimentalLayoutApi::class)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val dv = TtsPlayer.dialogVoice?.takeIf { it != cur && OfflineVoice.samePack(it, cur) }
+            Opt("Như lời dẫn", dv == null) { TtsPlayer.pickDialog(null) }
+            p.voices.forEach { (sid, name) ->
+                val id = OfflineVoice.idOf(p, sid)
+                if (id != cur) Opt(name.substringBefore(" ("), dv == id) { TtsPlayer.pickDialog(id) }
+            }
+        }
+    }
     if (confirm) AlertDialog(
         onDismissRequest = { confirm = false },
         title = { Text("Xoá ${p.title}?") },
@@ -510,4 +533,20 @@ private fun OfflinePack(p: OfflineVoice.Pack) {
         confirmButton = { TextButton({ confirm = false; scope.launch { TtsPlayer.dropPack(ctx, p) } }) { Text("Xoá") } },
         dismissButton = { TextButton({ confirm = false }) { Text("Huỷ") } },
     )
+}
+
+/**
+ * Tách một đoạn thành các khúc (chữ, là lời thoại?): thoại nằm trong “…”, "…" hoặc 「…」, giữ nguyên dấu ngoặc.
+ * Ngoặc mở không có ngoặc đóng → phần còn lại tính là lời dẫn; mỗi đoạn tách lại từ đầu nên bản dịch lệch ngoặc không lan sang đoạn sau.
+ */
+internal fun dialogSplit(s: String): List<Pair<String, Boolean>> {
+    val out = mutableListOf<Pair<String, Boolean>>()
+    var last = 0
+    for (m in Regex("“[^”]*”|\"[^\"]*\"|「[^」]*」").findAll(s)) {
+        if (m.range.first > last) out += s.substring(last, m.range.first) to false
+        out += m.value to true
+        last = m.range.last + 1
+    }
+    if (last < s.length) out += s.substring(last) to false
+    return out.filter { (t, _) -> t.any(Char::isLetterOrDigit) } // khúc chỉ có dấu câu/khoảng trắng: bỏ, đọc lên chỉ là khoảng lặng
 }

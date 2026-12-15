@@ -485,7 +485,7 @@ private fun ShelfMenu(show: Boolean, dismiss: () -> Unit, n: Novel, remove: () -
     val cur = n.curChapter
     DropdownMenu(show, dismiss) {
         DropdownMenuItem({ Text(if (cur == null) "Đọc từ chương 1" else "Đọc tiếp chương $cur") }, { dismiss(); Nav.push(Screen.Read(n.id, n.title, cur ?: 1)) })
-        DropdownMenuItem({ Text("Thông tin truyện") }, { dismiss(); openNovel(n) })
+        DropdownMenuItem({ Text("Thông tin truyện") }, { dismiss(); openNovel(n, "shelf") })
         DropdownMenuItem({ Text("Xoá khỏi tủ") }, { dismiss(); remove() })
     }
 }
@@ -506,10 +506,10 @@ private fun ContinueCard(n: Novel) {
                 androidx.compose.ui.graphics.lerp(cs.primary, Color.Black, if (dark) .55f else 0f),
                 androidx.compose.ui.graphics.lerp(cs.primary, Color.Black, if (dark) .8f else .42f),
             )))
-            .bounceClick { openNovel(n) }.padding(14.dp),
+            .bounceClick { openNovel(n, "cont") }.padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Cover(n.cover, 84.dp, 118.dp, label = n.title)
+        Cover(n.cover, 84.dp, 118.dp, label = n.title, share = "cont:${n.id}")
         Column(Modifier.weight(1f).padding(start = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("TIẾP TỤC ĐỌC", style = MaterialTheme.typography.labelSmall, color = sub, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.4.sp)
             Text(n.title, style = MaterialTheme.typography.titleMedium, color = fg, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -534,9 +534,9 @@ private fun ContinueCard(n: Novel) {
 private fun ShelfTile(n: Novel, w: Dp, remove: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     var menu by remember { mutableStateOf(false) }
-    Column(Modifier.combinedClickable(onClick = { openNovel(n) }, onLongClick = { menu = true })) {
+    Column(Modifier.combinedClickable(onClick = { openNovel(n, "shelf") }, onLongClick = { menu = true })) {
         Box(Modifier.fillMaxWidth()) {
-            Cover(n.cover, w, w * 1.45f, Modifier.fillMaxWidth().aspectRatio(1 / 1.45f), label = n.title)
+            Cover(n.cover, w, w * 1.45f, Modifier.fillMaxWidth().aspectRatio(1 / 1.45f), label = n.title, share = "shelf:${n.id}")
             ShelfMenu(menu, { menu = false }, n, remove)
         }
         if (n.curChapter != null) LinearProgressIndicator(
@@ -556,10 +556,10 @@ private fun ShelfRow(n: Novel, remove: () -> Unit) {
     val cur = n.curChapter
     var menu by remember { mutableStateOf(false) }
     Row(
-        Modifier.fillMaxWidth().bounceClick { openNovel(n) }.padding(top = 8.dp, bottom = 8.dp),
+        Modifier.fillMaxWidth().bounceClick { openNovel(n, "shelfrow") }.padding(top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Cover(n.cover, 48.dp, 67.dp, label = n.title, flat = true)
+        Cover(n.cover, 48.dp, 67.dp, label = n.title, flat = true, share = "shelfrow:${n.id}")
         Column(Modifier.weight(1f).padding(start = 14.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(n.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (cur != null) {

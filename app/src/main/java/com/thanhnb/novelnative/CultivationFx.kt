@@ -196,8 +196,6 @@ internal fun BuffChips(s: JSONObject) {
     }
 }
 
-private val FxGold = Color(0xFFFFD25A)
-private val FxRed = Color(0xFFFF5252)
 
 /**
  * Cảnh theo cảnh giới (vẽ sau nhân vật): sao trời lấp lánh từ Hóa Thần (5); đom đóm linh khí mang màu bộ hệ linh căn bốc lên.
@@ -220,40 +218,6 @@ internal fun DrawScope.drawRealmScene(realm: Int, ascended: Boolean, qi: List<Co
         val x = cx + ((i * 53 % 100) / 100f - .5f) * size.width * .55f + sin(pr * tau + i) * 8 * density
         val y = ground - pr * size.height * .8f
         drawCircle(qi[i % qi.size].copy(sin(PI.toFloat() * pr) * .85f), 2.2f * density, Offset(x, y))
-    }
-}
-
-/** Ảnh vật phẩm bật ra giữa vầng hào quang màu phẩm xoay chậm — dùng khi nhận bảo vật (cơ duyên). */
-@Composable
-internal fun ItemGlory(item: JSONObject, size: Dp = 88.dp) {
-    val g = gradeColor(item.optInt("grade", 1))
-    val rot by rememberInfiniteTransition(label = "glory").animateFloat(0f, 360f, infiniteRepeatable(tween(12000, easing = LinearEasing)), label = "rot")
-    val pop = remember { Animatable(.3f) }
-    LaunchedEffect(Unit) { pop.animateTo(1f, spring(.45f, 300f)) }
-    Box(Modifier.size(size * 1.8f), Alignment.Center) {
-        // 12 nan + brush dựng một lần theo kích thước; mỗi khung chỉ xoay
-        Spacer(Modifier.matchParentSize().drawWithCache {
-            val c = this.size.center
-            val rr = this.size.minDimension / 2f
-            val rays = Path().apply {
-                for (i in 0 until 12) {
-                    val a = i * PI.toFloat() / 6f
-                    val w = .13f
-                    moveTo(c.x, c.y)
-                    lineTo(c.x + cos(a - w) * rr, c.y + sin(a - w) * rr)
-                    lineTo(c.x + cos(a + w) * rr, c.y + sin(a + w) * rr)
-                    close()
-                }
-            }
-            val rayBrush = Brush.radialGradient(listOf(g.copy(.35f), Color.Transparent), c, rr)
-            // alpha 1 rồi nhân alpha lúc vẽ = .5·pop như cũ (pop nảy quá 1 vẫn sáng hơn)
-            val core = Brush.radialGradient(listOf(g.copy(1f), Color.Transparent), c, rr * .7f)
-            onDrawBehind {
-                rotate(rot, c) { drawPath(rays, rayBrush) }
-                drawCircle(core, rr * .7f, c, alpha = (.5f * pop.value).coerceIn(0f, 1f))
-            }
-        })
-        Box(Modifier.size(size).graphicsLayer { scaleX = pop.value; scaleY = pop.value }) { ItemArt(item) }
     }
 }
 

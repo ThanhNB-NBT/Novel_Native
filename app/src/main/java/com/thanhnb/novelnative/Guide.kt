@@ -92,9 +92,8 @@ private val sections = listOf(
 
 @Composable
 fun GuideScreen() {
-    Column(Modifier.fillMaxSize()) {
-        PageHeader("Mẹo đọc, lưu và yêu cầu dịch", "Hướng dẫn", "引", back = true)
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    BlurHeaderPage({ PageHeader("Mẹo đọc, lưu và yêu cầu dịch", "Hướng dẫn", "引", back = true) }) { top ->
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, top, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
                 Text(
                     "App đọc truyện Trung dịch máy sang tiếng Việt. Mỗi mục dưới đây là một tính năng — bấm để xem các bước dùng.",

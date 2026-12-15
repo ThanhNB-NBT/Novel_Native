@@ -14,6 +14,9 @@ import android.widget.RemoteViews
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
+import androidx.core.content.pm.ShortcutInfoCompat
+import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.core.graphics.drawable.IconCompat
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
@@ -37,10 +40,30 @@ object ContinueWidget {
             .putInt("total", if (total > 0 || !same) total else sp.getInt("total", 0))
             .putString("cover", coverUrl ?: if (same) sp.getString("cover", null) else null).apply()
         refresh(c)
+        val cover = sp.getString("cover", null)
+        io.execute { runCatching { shortcut(c, novelId, title, chapter, cover) } }
+    }
+
+    /**
+     * Lối tắt khi nhấn giữ icon app: "Đọc tiếp" các truyện vừa đọc, mở thẳng chương như chạm widget.
+     * push = truyện vừa đọc lên đầu, đầy thì hệ thống tự đẩy mục cũ nhất ra; id theo truyện nên đọc lại chỉ cập nhật chương.
+     */
+    private fun shortcut(c: Context, novelId: Int, title: String, chapter: Int, cover: String?) {
+        val open = Intent(c, MainActivity::class.java).setAction(Intent.ACTION_VIEW).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .putExtra(Notify.EXTRA_NOVEL, novelId).putExtra(EXTRA_INDEX, chapter).putExtra(EXTRA_TITLE, title)
+        val icon = cover?.let { coverBitmap(c, it) }?.let { b ->
+            val side = minOf(b.width, b.height) // launcher cắt icon tròn: lấy ô vuông giữa bìa
+            IconCompat.createWithBitmap(Bitmap.createBitmap(b, (b.width - side) / 2, (b.height - side) / 2, side, side))
+        } ?: IconCompat.createWithResource(c, R.mipmap.ic_launcher)
+        val info = ShortcutInfoCompat.Builder(c, "novel_$novelId")
+            .setShortLabel(title.take(24)).setLongLabel("Đọc tiếp: $title · chương $chapter")
+            .setIcon(icon).setIntent(open).build()
+        ShortcutManagerCompat.pushDynamicShortcut(c, info)
     }
 
     fun clear(ctx: Context) {
         val c = ctx.applicationContext
+        ShortcutManagerCompat.removeAllDynamicShortcuts(c) // đăng xuất: không để lộ truyện đang đọc trên icon
         c.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().clear().apply()
         refresh(c)
     }

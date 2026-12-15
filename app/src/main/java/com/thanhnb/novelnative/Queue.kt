@@ -45,13 +45,12 @@ fun QueueScreen() {
     LaunchedEffect(Unit) { while (true) { delay(15_000); l.reload() } }
     var open by remember { mutableStateOf<Group?>(null) }
     var clearedTick by remember { mutableIntStateOf(0) }
-    Column(Modifier.fillMaxSize()) {
-        PageHeader("Tiến độ", "Hàng đợi dịch", "譯", back = true)
+    BlurHeaderPage({ PageHeader("Tiến độ", "Hàng đợi dịch", "譯", back = true) }) { top ->
         Loaded(l) { q ->
             val groups = remember(q) { q.active.groupBy { it.novelId }.values.map { Group(it.first().novelId, it) }.sortedBy { it.rank } }
             val recent = remember(q, clearedTick) { if (clearedTick > 0 && Prefs.sp.contains("queue_done_cleared_at")) emptyList() else q.recent }
             PullToRefreshBox(false, l.reload) {
-                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, top + 4.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     item(contentType = "summary") { Summary(q) }
                     if (groups.isEmpty() && recent.isEmpty()) item(contentType = "empty") { Empty("Hàng đợi trống — chưa có chương nào đang xử lý.") }
                     if (groups.isNotEmpty()) {

@@ -13,6 +13,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import android.os.Bundle
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -156,7 +157,7 @@ class MainActivity : ComponentActivity() {
                 BackHandler(stack.size > 1) { holder.removeState(key); Nav.pop() }
                 AutoUpdatePrompt()
                 Box(Modifier.fillMaxSize().mascotGaze()) {
-                    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { SharedTransitionLayout { CompositionLocalProvider(LocalShared provides this) {
                         // Đẩy màn mới vào từ phải (màn cũ lùi nhẹ + mờ), lùi lại thì ngược chiều; đổi chương (cùng độ sâu) không hiệu ứng
                         AnimatedContent(
                             stack,
@@ -175,7 +176,7 @@ class MainActivity : ComponentActivity() {
                         ) { st ->
                             val k = "${st.lastIndex}:${st.last()}"
                             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-                                holder.SaveableStateProvider(k) {
+                                holder.SaveableStateProvider(k) { CompositionLocalProvider(LocalPage provides this@AnimatedContent) {
                                     when (val s = st.last()) {
                                         Screen.Tabs -> Tabs()
                                         is Screen.Detail -> DetailScreen(s.id)
@@ -191,6 +192,7 @@ class MainActivity : ComponentActivity() {
                                         Screen.Guide -> GuideScreen()
                                         Screen.NotesList -> NotesScreen()
                                         Screen.Stats -> StatsScreen()
+                                        Screen.Wrapped -> WrappedScreen()
                                         Screen.Changelog -> ChangelogScreen()
                                         Screen.Lunar -> LunarScreen()
                                         is Screen.LaSo -> LaSoScreen(s.h, s.mine)
@@ -201,10 +203,10 @@ class MainActivity : ComponentActivity() {
                                         Screen.AdminErrors -> ErrorsScreen()
                                         is Screen.AdminNovel -> AdminNovelScreen(s.id)
                                     }
-                                }
+                                } }
                             }
                         }
-                    }
+                    } } }
                     SplashOverlay() // phủ trên cùng, chỉ lần mở app đầu tiên của tiến trình
                 }
             }
@@ -305,19 +307,18 @@ private fun Dock(unread: Int, glass: HazeState, pos: () -> Float, modifier: Modi
     val cs = MaterialTheme.colorScheme
     val dark = cs.background.luminance() < .5f
     val shape = RoundedCornerShape(DockH / 2)
-    // đủ đục để nhãn tab đạt tương phản cả khi bìa truyện tối/sặc sỡ trượt qua phía sau
-    val tint = cs.background.copy(alpha = if (dark) .7f else .72f)
-    // nhoè mạnh: chữ dày đặc phía sau (mục lục, danh sách) phải tan thành mảng màu, không còn đọc ra nét
-    val style = remember(tint) { GlassStyle { shape(shape); tint(tint); optics { copy(blurRadius = OpticalSizeValue.Fixed(32.dp)) } } }
-    val lens = cs.primary.copy(alpha = if (dark) .26f else .14f)
-    // viền sáng trên, mờ dưới: ánh đèn hắt vào mép kính
-    val rim = remember(dark) { Brush.verticalGradient(listOf(Color.White.copy(if (dark) .28f else .9f), Color.White.copy(if (dark) .04f else .2f))) }
+    // kính mờ kiểu ColorOS: nền xám nổi hơn trang một bậc (tối) / trắng sữa (sáng), đục ~75%, phía sau chỉ còn ánh màu loang
+    val tint = (if (dark) cs.surfaceContainerHighest else cs.surface).copy(alpha = if (dark) .74f else .8f)
+    // nhoè rất mạnh: chữ, bìa phía sau tan hết thành mảng màu, không còn hình
+    val style = remember(tint) { GlassStyle { shape(shape); tint(tint); optics { copy(blurRadius = OpticalSizeValue.Fixed(56.dp)) } } }
+    val lens = cs.primary.copy(alpha = if (dark) .22f else .12f)
+    // viền mảnh gần đều như ColorOS: chỉ hơi sáng hơn ở mép trên
+    val rim = remember(dark) { Brush.verticalGradient(listOf(Color.White.copy(if (dark) .14f else .7f), Color.White.copy(if (dark) .05f else .3f))) }
     // Dock KHÔNG đọc pos() lúc dựng: vuốt tab chỉ chạy lại pha vẽ (thấu kính, viên Tu Tiên), không dựng lại cả hàng mỗi khung hình.
     Row(
         modifier.navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 10.dp).fillMaxWidth().height(DockH)
-            .shadow(20.dp, shape, ambientColor = cs.primary.copy(.16f), spotColor = Color.Black.copy(.22f))
+            .shadow(16.dp, shape, ambientColor = Color.Black.copy(.18f), spotColor = Color.Black.copy(.3f))
             .hazeGlass(HazeInput.Sources(glass), style)
-            .background(cs.background.copy(alpha = .34f), shape) // lớp nền mỏng dưới chữ: nhãn vẫn đọc được khi bìa sặc sỡ nằm sau kính
             .border(.8.dp, rim, shape)
             .padding(6.dp)
             .drawBehind { // đọc pos() ở pha vẽ: vuốt chỉ vẽ lại thấu kính

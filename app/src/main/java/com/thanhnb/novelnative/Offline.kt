@@ -1,5 +1,6 @@
 package com.thanhnb.novelnative
 
+import androidx.compose.material3.LinearWavyProgressIndicator
 import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
@@ -211,10 +212,9 @@ fun OfflineCard(n: Novel) {
                     },
                     style = MaterialTheme.typography.labelMedium,
                 )
-                if (prog != null) LinearProgressIndicator(
+                if (prog != null) LinearWavyProgressIndicator( // sóng chạy = đang tải; tới đâu sóng tới đó
                     { if (prog.second == 0) 0f else prog.first.toFloat() / prog.second },
-                    Modifier.fillMaxWidth().padding(top = 6.dp).height(3.dp).clip(RoundedCornerShape(2.dp)),
-                    gapSize = 0.dp, drawStopIndicator = {},
+                    Modifier.fillMaxWidth().padding(top = 6.dp),
                 )
             }
             if (have != null && prog == null) IconButton({ confirm = true }) { Icon(Icons.Rounded.DeleteOutline, "Xoá bản offline", tint = cs.error) }
@@ -237,10 +237,9 @@ fun OfflineScreen() {
     val scope = rememberCoroutineScope()
     var confirm by remember { mutableStateOf(false) }
     val cs = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxSize()) {
-        PageHeader("Đọc không cần mạng", "Bản offline", "存", back = true)
+    BlurHeaderPage({ PageHeader("Đọc không cần mạng", "Bản offline", "存", back = true) }) { top ->
         Loaded(l) { list ->
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = top, bottom = 24.dp)) {
                 if (list.isEmpty()) return@LazyColumn item { Empty("Chưa tải truyện nào về máy.\nMở một truyện → Đọc offline.") }
                 item {
                     Column(Modifier.fillMaxWidth()) {
@@ -257,10 +256,10 @@ fun OfflineScreen() {
                 items(list, key = { it.novel.id }) { it ->
                     val n = it.novel
                     Row(
-                        Modifier.fillMaxWidth().bounceClick { openNovel(n) }.padding(start = 16.dp, top = 10.dp, bottom = 10.dp),
+                        Modifier.fillMaxWidth().bounceClick { openNovel(n, "off") }.padding(start = 16.dp, top = 10.dp, bottom = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Cover(n.cover, 48.dp, 65.dp, label = n.title)
+                        Cover(n.cover, 48.dp, 65.dp, label = n.title, share = "off:${n.id}")
                         Column(Modifier.weight(1f).padding(start = 14.dp)) {
                             Text(n.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             val p = Offline.running[n.id]

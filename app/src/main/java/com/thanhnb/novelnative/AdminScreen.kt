@@ -111,19 +111,6 @@ fun StatRow(vararg cells: Triple<String, String, Color?>, modifier: Modifier = M
     }
 }
 
-/** Dải viên thuốc "giá trị · nhãn" thay cho một dòng chữ dài ngăn bằng dấu chấm. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun MetaChips(vararg items: Pair<String, String>, modifier: Modifier = Modifier) = FlowRow(modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-    val cs = MaterialTheme.colorScheme
-    items.forEach { (v, label) ->
-        Row(Modifier.clip(CircleShape).background(cs.onSurface.copy(.06f)).padding(horizontal = 10.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(v, style = monoStyle(12, cs.onSurface), fontWeight = FontWeight.Bold)
-            Text(label, Modifier.padding(start = 5.dp), style = MaterialTheme.typography.labelMedium)
-        }
-    }
-}
-
 /** Nhịp tim crawler + translator trong MỘT thẻ: chấm đập, viên thuốc trạng thái (luôn có chữ), "5s trước". Im quá 3 phút = coi như treo/tắt. */
 @Composable
 fun Pulses(beats: List<JSONObject>, modifier: Modifier = Modifier) {

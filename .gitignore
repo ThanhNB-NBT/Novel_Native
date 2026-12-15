@@ -5,3 +5,5 @@ local.properties
 *.iml
 app/libs/
 voice_samples/
+__pycache__/
+.codegraph/

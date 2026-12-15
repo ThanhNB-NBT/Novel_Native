@@ -1,5 +1,16 @@
 package com.thanhnb.novelnative
 
+import dev.chrisbanes.haze.HazeInput
+import dev.chrisbanes.haze.HazeProgressive
+import dev.chrisbanes.haze.glass.GlassStyle
+import dev.chrisbanes.haze.glass.OpticalSizeValue
+import dev.chrisbanes.haze.glass.hazeGlass
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LoadingIndicator
 import kotlin.coroutines.cancellation.CancellationException
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.animate
@@ -37,6 +48,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -53,6 +65,8 @@ import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.Modifier
@@ -96,6 +110,7 @@ sealed interface Screen {
     data object Guide : Screen
     data object NotesList : Screen
     data object Stats : Screen
+    data object Wrapped : Screen
     data object Changelog : Screen
     data object Lunar : Screen
     data class LaSo(val h: HoSoSinh, val mine: Boolean) : Screen
@@ -159,7 +174,19 @@ suspend fun <T : Any> prefetch(vararg keys: Any?, block: suspend () -> T?): T? {
 }
 
 /** Mở trang truyện từ một dòng danh sách: nhớ sẵn phần đã biết (tên, bìa, số chương) để trang hiện ngay, phần còn thiếu tải về sau. */
-fun openNovel(n: Novel) { memo.getOrPut(listOf("novel", n.id)) { n }; Nav.push(Screen.Detail(n.id)) }
+fun openNovel(n: Novel, from: String? = null) {
+    memo.getOrPut(listOf("novel", n.id)) { n }
+    SharedCover.key = from?.let { "$it:${n.id}" }
+    Nav.push(Screen.Detail(n.id))
+}
+
+/**
+ * Bìa bay từ ô danh sách vào trang Chi tiết (và bay về khi quay lại). Ô bấm vào ghi [key] = "<mục>:<id truyện>";
+ * chỉ Cover có share == key mới ghép cặp, nên cùng truyện nằm ở hai mục không bay nhầm ô.
+ */
+object SharedCover { var key by mutableStateOf<String?>(null) }
+val LocalShared = staticCompositionLocalOf<SharedTransitionScope?> { null }
+val LocalPage = compositionLocalOf<AnimatedVisibilityScope?> { null }
 
 /** Đọc bộ nhớ của [load]/[prefetch] mà không tải gì. */
 @Suppress("UNCHECKED_CAST")
@@ -344,12 +371,16 @@ fun IconStat(icon: ImageVector, value: String) = Row(verticalAlignment = Alignme
 
 /** Bìa: bo 8, viền mảnh + bóng nhẹ; thiếu ảnh thì sinh bìa chữ: màu theo tên truyện + chữ cái đầu trong khung như bìa sách. */
 @Composable
-fun Cover(url: String?, w: Dp, h: Dp, modifier: Modifier = Modifier, label: String? = null, flat: Boolean = false) {
+fun Cover(url: String?, w: Dp, h: Dp, modifier: Modifier = Modifier, label: String? = null, flat: Boolean = false, share: String? = null) {
     val cs = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(8.dp)
     val dark = cs.background.luminance() < .5f
+    val sts = LocalShared.current
+    val page = LocalPage.current
+    val shared = if (share != null && share == SharedCover.key && sts != null && page != null)
+        with(sts) { Modifier.sharedElement(rememberSharedContentState(share), page) } else Modifier
     Box(
-        modifier.size(w, h).then(if (flat) Modifier else Modifier.shadow(if (dark) 4.dp else 9.dp, shape, ambientColor = Color.Black.copy(if (dark) .3f else .45f), spotColor = Color.Black.copy(if (dark) .3f else .45f)))
+        shared.then(modifier).size(w, h).then(if (flat) Modifier else Modifier.shadow(if (dark) 4.dp else 9.dp, shape, ambientColor = Color.Black.copy(if (dark) .3f else .45f), spotColor = Color.Black.copy(if (dark) .3f else .45f)))
             .clip(shape).border(1.dp, cs.outlineVariant.copy(alpha = .7f), shape),
         Alignment.Center,
     ) {
@@ -378,11 +409,11 @@ fun SourceBadge(name: String, modifier: Modifier = Modifier) = Text(
 
 /** Một dòng truyện liền mạch: bìa 76 + tên, tác giả, thể loại, số chương/nguồn ngang chân bìa. */
 @Composable
-fun NovelRow(n: Novel, sub: String? = null, onClick: () -> Unit = { openNovel(n) }, trailing: @Composable () -> Unit = {}) =
+fun NovelRow(n: Novel, sub: String? = null, onClick: () -> Unit = { openNovel(n, "row") }, trailing: @Composable () -> Unit = {}) =
     Row(Modifier.fillMaxWidth().bounceClick(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp)) {
         val t = MaterialTheme.typography
         val cs = MaterialTheme.colorScheme
-        Cover(n.cover, 76.dp, 103.dp, label = n.title)
+        Cover(n.cover, 76.dp, 103.dp, label = n.title, share = "row:${n.id}")
         Column(Modifier.weight(1f).heightIn(min = 103.dp).padding(start = 14.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(n.title, style = t.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (n.author.isNotEmpty()) Text(n.author, style = t.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -553,7 +584,33 @@ fun TextSkeleton() = Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, v
 
 /** Vòng quay giữa màn hình, cho màn không có dạng danh sách hay đoạn văn (trang chi tiết). */
 @Composable
-fun CenterSpinner() = Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator(strokeWidth = 3.dp) }
+@OptIn(ExperimentalMaterial3ExpressiveApi::class) // LoadingIndicator (đa giác biến hình, Material 3 Expressive) còn gắn nhãn thử nghiệm ở material3 1.5
+fun CenterSpinner() = Box(Modifier.fillMaxSize(), Alignment.Center) { LoadingIndicator() }
+
+/**
+ * Trang con kiểu ColorOS: danh sách cuộn luồn dưới tiêu đề, tiêu đề là kính mờ đặc ở đỉnh nhạt dần xuống đáy (không mép cắt).
+ * [content] nhận chiều cao tiêu đề để chừa ở đầu danh sách. Máy dưới Android 13 haze tự lùi về kính mờ đều.
+ */
+@Composable
+fun BlurHeaderPage(header: @Composable () -> Unit, content: @Composable (top: Dp) -> Unit) {
+    val glass = rememberHazeState()
+    val bg = MaterialTheme.colorScheme.background
+    val style = remember(bg) {
+        GlassStyle {
+            shape(RoundedCornerShape(0.dp)); tint(bg.copy(alpha = .3f)); specularIntensity(0f); edgeShadow(Color.Transparent)
+            optics { copy(refractionStrength = 0f, blurRadius = OpticalSizeValue.Fixed(24.dp), progressive = HazeProgressive.verticalGradient(startIntensity = 1f, endIntensity = 0f)) }
+        }
+    }
+    var h by remember { mutableIntStateOf(0) }
+    Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().hazeSource(glass)) { content(with(LocalDensity.current) { h.toDp() }) }
+        // lớp màu giấy đặc ở đỉnh, tan dần ở đáy: chữ tiêu đề vẫn đọc được cả khi máy không vẽ được kính (máy ảo, GPU yếu)
+        // đặc suốt chiều cao tiêu đề, rồi một dải 24dp tan dần ngay dưới: không mép cắt, chữ cuộn lên không chọc qua tên trang
+        val veil = remember(bg) { Brush.verticalGradient(0f to bg.copy(.94f), 1f to bg.copy(.86f)) }
+        Box(Modifier.fillMaxWidth().onSizeChanged { h = it.height }.hazeGlass(HazeInput.Sources(glass), style).background(veil)) { header() }
+        Box(Modifier.offset { IntOffset(0, h) }.fillMaxWidth().height(24.dp).background(Brush.verticalGradient(listOf(bg.copy(.86f), bg.copy(0f)))))
+    }
+}
 
 /** Khoảng chừa dưới cùng cho dock nổi ở các tab. */
 val DockSpace = 110.dp

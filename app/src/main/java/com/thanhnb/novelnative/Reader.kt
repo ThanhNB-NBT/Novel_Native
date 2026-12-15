@@ -1,5 +1,7 @@
 package com.thanhnb.novelnative
 
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LoadingIndicator
 import android.app.Activity
 import android.view.KeyEvent
 import androidx.compose.animation.AnimatedVisibility
@@ -441,6 +443,8 @@ fun ReaderScreen(s: Screen.Read) {
                         }
                         IconButton({ sheet = 2 }) { Icon(Icons.Rounded.TextFields, "Cài đặt đọc", Modifier.size(20.dp)) }
                         var menu by remember { mutableStateOf(false) }
+                        var recap by remember { mutableStateOf(false) }
+                        if (recap) RecapSheet(s.novelId, s.index - 1) { recap = false }
                         Box {
                             IconButton({ menu = true }) { Icon(Icons.Rounded.MoreVert, "Thêm", Modifier.size(20.dp)) }
                             DropdownMenu(menu, { menu = false }) {
@@ -453,6 +457,7 @@ fun ReaderScreen(s: Screen.Read) {
                                     }
                                 })
                                 DropdownMenuItem({ Text("Mục lục") }, { menu = false; sheet = 1 })
+                                if (s.index > 1) DropdownMenuItem({ Text("Chuyện tới đâu rồi") }, { menu = false; recap = true })
                                 DropdownMenuItem({ Text("Báo lỗi chương") }, { menu = false; reportCtx = null; report = true })
                                 DropdownMenuItem({ Text("Thông tin truyện") }, { menu = false; Nav.push(Screen.Detail(s.novelId)) })
                             }
@@ -599,6 +604,7 @@ internal fun marked(text: String, terms: List<String>): AnnotatedString {
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun Waiting(status: String, fg: Color, s: Screen.Read? = null, request: () -> Unit) =
     Column(Modifier.fillMaxSize().padding(32.dp), Arrangement.Center, Alignment.CenterHorizontally) {
@@ -610,7 +616,7 @@ private fun Waiting(status: String, fg: Color, s: Screen.Read? = null, request: 
             "failed" -> "Dịch lỗi." to true
             else -> "Chương này chưa được dịch." to true
         }
-        if (!canRequest) CircularProgressIndicator(color = fg)
+        if (!canRequest) LoadingIndicator(Modifier.size(64.dp), color = fg)
         Spacer(Modifier.height(16.dp))
         Text(label, textAlign = TextAlign.Center, fontFamily = Jakarta)
         if (status == "queued" && s != null) {

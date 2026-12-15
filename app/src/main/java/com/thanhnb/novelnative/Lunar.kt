@@ -422,7 +422,6 @@ fun LunarScreen(tab: Boolean = false) {
 }
 
 private val GOLD = Color(0xFFC49A3A)
-private val CREAM = Color(0xFFFBF3E4)
 
 /** Ngày âm theo cách ghi trên lịch Hán: 初一…初十, 十一…十九, 二十, 廿一…廿九, 三十. */
 private fun hanDay(n: Int): String {

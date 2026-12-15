@@ -56,15 +56,14 @@ fun ChangelogScreen() {
             Prefs.sp.edit().putString(CACHE, it).apply()
         }.onFailure { failed = true }
     }
-    Column(Modifier.fillMaxSize()) {
-        PageHeader("Các bản phát hành gần nhất", "Có gì mới", "新", back = true)
+    BlurHeaderPage({ PageHeader("Các bản phát hành gần nhất", "Có gì mới", "新", back = true) }) { top ->
         val list = notes
         when {
-            list == null && !failed -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
+            list == null && !failed -> CenterSpinner()
             list.isNullOrEmpty() -> Box(Modifier.fillMaxSize().padding(32.dp), Alignment.Center) {
                 Text(if (failed) "Không tải được, thử lại khi có mạng" else "Chưa có bản phát hành nào", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, top + 4.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(list) { NoteCard(it) }
             }
         }
