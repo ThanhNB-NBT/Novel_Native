@@ -53,6 +53,9 @@ import dev.chrisbanes.haze.glass.GlassStyle
 import dev.chrisbanes.haze.glass.OpticalSizeValue
 import dev.chrisbanes.haze.glass.hazeGlass
 import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.blur.HazeBlurStyle
+import dev.chrisbanes.haze.blur.HazeColorEffect
+import dev.chrisbanes.haze.blur.hazeBlur
 import dev.chrisbanes.haze.rememberHazeState
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -307,19 +310,26 @@ private fun Dock(unread: Int, glass: HazeState, pos: () -> Float, modifier: Modi
     val cs = MaterialTheme.colorScheme
     val dark = cs.background.luminance() < .5f
     val shape = RoundedCornerShape(DockH / 2)
-    // kính mờ kiểu ColorOS: nền xám nổi hơn trang một bậc (tối) / trắng sữa (sáng), đục ~75%, phía sau chỉ còn ánh màu loang
-    val tint = (if (dark) cs.surfaceContainerHighest else cs.surface).copy(alpha = if (dark) .74f else .8f)
-    // nhoè rất mạnh: chữ, bìa phía sau tan hết thành mảng màu, không còn hình
-    val style = remember(tint) { GlassStyle { shape(shape); tint(tint); optics { copy(blurRadius = OpticalSizeValue.Fixed(56.dp)) } } }
-    val lens = cs.primary.copy(alpha = if (dark) .22f else .12f)
-    // viền mảnh gần đều như ColorOS: chỉ hơi sáng hơn ở mép trên
-    val rim = remember(dark) { Brush.verticalGradient(listOf(Color.White.copy(if (dark) .14f else .7f), Color.White.copy(if (dark) .05f else .3f))) }
+    // Kính mờ kiểu ColorOS 17 (đối chiếu ảnh Ảnh + App Store, sáng/tối 15/12): xám TRUNG TÍNH (không ngả kem/nâu theo nền app),
+    // nhoè mạnh để phía sau chỉ còn loang màu, viền sáng mảnh, bóng mềm. Dùng haze-blur: hazeGlass không vẽ gì trên máy thật.
+    val tint = if (dark) Color(0xFF26262A).copy(alpha = .78f) else Color(0xFFF6F6F7).copy(alpha = .74f)
+    val style = remember(dark) {
+        HazeBlurStyle {
+            blurRadius(40.dp); noiseFactor(0f); backgroundColor(if (dark) Color(0xFF101012) else Color.White)
+            colorEffects(listOf(HazeColorEffect.tint(tint)))
+            fallbackColorEffect(HazeColorEffect.tint(tint.copy(alpha = .94f))) // máy không nhoè được: gần đục hẳn
+        }
+    }
+    val lens = if (dark) Color.White.copy(alpha = .1f) else Color.Black.copy(alpha = .06f)
+    // viền kính: sáng ở mép trên, nhạt dần xuống
+    val rim = remember(dark) { Brush.verticalGradient(listOf(Color.White.copy(if (dark) .22f else .95f), Color.White.copy(if (dark) .06f else .45f))) }
     // Dock KHÔNG đọc pos() lúc dựng: vuốt tab chỉ chạy lại pha vẽ (thấu kính, viên Tu Tiên), không dựng lại cả hàng mỗi khung hình.
     Row(
         modifier.navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 10.dp).fillMaxWidth().height(DockH)
-            .shadow(16.dp, shape, ambientColor = Color.Black.copy(.18f), spotColor = Color.Black.copy(.3f))
-            .hazeGlass(HazeInput.Sources(glass), style)
-            .border(.8.dp, rim, shape)
+            .shadow(20.dp, shape, ambientColor = Color.Black.copy(if (dark) .5f else .14f), spotColor = Color.Black.copy(if (dark) .6f else .2f))
+            .clip(shape)
+            .hazeBlur(HazeInput.Sources(glass), style)
+            .border(1.dp, rim, shape)
             .padding(6.dp)
             .drawBehind { // đọc pos() ở pha vẽ: vuốt chỉ vẽ lại thấu kính
                 val x = pos(); val f = x - kotlin.math.floor(x)
