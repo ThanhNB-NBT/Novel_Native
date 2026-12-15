@@ -14,6 +14,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
@@ -171,6 +172,9 @@ internal fun PagedChapter(
         }
     }
     SideEffect { turn.f = { dir -> pager.animateScrollToPage((pager.currentPage + dir).coerceIn(0, total - 1)) } }
+    // làm mới kiểu e-ink: phủ màu chữ thoáng qua mỗi lần trang dừng lại (bỏ lần đầu mở chương)
+    var flash by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { snapshotFlow { pager.settledPage }.drop(1).collectLatest { if (st.flash) { flash = true; delay(90); flash = false } } }
     HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1) { i ->
         when {
             lead == 1 && i == 0 ->
@@ -207,21 +211,26 @@ internal fun PagedChapter(
                         }
                     },
                     // nhấn giữ → tìm đoạn chứa chỗ chạm (một đoạn có thể bị cắt dở giữa hai trang)
+                    // chỉ bắt nhấn giữ: chạm thường để lọt xuống PageFrame lật trang (detectTapGestures nuốt cả cú chạm)
                     Modifier.pointerInput(pageText) {
-                        detectTapGestures(onLongPress = { o ->
-                            val off = lay?.getOffsetForPosition(o)?.coerceIn(0, pageText.length) ?: return@detectTapGestures
+                        awaitEachGesture {
+                            val lp = awaitLongPressOrCancellation(awaitFirstDown().id) ?: return@awaitEachGesture
+                            do { val e = awaitPointerEvent(); e.changes.forEach { it.consume() } } while (e.changes.any { it.pressed }) // nuốt cú nhấc tay → PageFrame không lật nhầm
+                            val o = lp.position
+                            val off = lay?.getOffsetForPosition(o)?.coerceIn(0, pageText.length) ?: return@awaitEachGesture
                             var acc = 0
                             var chunkStart = 0
                             val chunk = pageText.split("\n\n").firstOrNull { val st0 = acc; acc += it.length + 2; (off < acc).also { hit -> if (hit) chunkStart = st0 } }.orEmpty()
                                 .let { raw -> raw.trim().also { chunkStart += raw.indexOf(it).coerceAtLeast(0) } } // trim() bỏ khoảng trắng đầu → dời mốc theo, không thì chọn lệch chữ
                             c.paragraphs.firstOrNull { it.contains(chunk) }?.let { para -> onEdit(para, (para.indexOf(chunk) + off - chunkStart).coerceIn(0, para.length)) }
-                        })
+                        }
                     },
                     onTextLayout = { lay = it }, style = body,
                 )
             }
         }
     }
+    if (flash) Box(Modifier.fillMaxSize().background(fg))
 }
 
 /** Khung một trang chữ: chạm 25% trái lùi, 25% phải tiến, giữa ẩn/hiện thanh; gáy sách mờ ở mép trái. */

@@ -39,3 +39,27 @@ object ReadLog {
 
     fun today(): Int = days()[LocalDate.now()] ?: 0
 }
+
+/** Tốc độ đọc thật (ký tự/phút), học dần sau mỗi lần rời chương; dùng ước thời gian còn lại ở header màn đọc. */
+object ReadSpeed {
+    private const val KEY = "rd_cpm"
+    const val DEFAULT = 900f // ~200 từ/phút tiếng Việt
+
+    val cpm: Float get() = runCatching { Prefs.sp.getFloat(KEY, DEFAULT) }.getOrDefault(DEFAULT)
+
+    fun learn(chars: Float, ms: Long) { next(cpm, chars, ms)?.let { v -> runCatching { Prefs.sp.edit().putFloat(KEY, v).apply() } } }
+
+    /** Mẫu mới trộn 30% vào tốc độ cũ; bỏ mẫu quá ngắn hoặc phi lý (treo máy, lướt qua). */
+    fun next(old: Float, chars: Float, ms: Long): Float? {
+        val min = ms / 60_000f
+        if (chars < 300f || min < 0.5f) return null
+        val v = chars / min
+        return if (v in 150f..5000f) old * 0.7f + v * 0.3f else null
+    }
+
+    /** "6 phút", "2h05", từ 10 giờ trở lên làm tròn giờ ("125h") cho vừa header. */
+    fun label(chars: Float, cpm: Float = this.cpm): String {
+        val m = kotlin.math.ceil(chars / cpm).toInt()
+        return when { chars <= 0f -> "0 phút"; m < 60 -> "$m phút"; m < 600 -> "${m / 60}h%02d".format(m % 60); else -> "${(m + 30) / 60}h" }
+    }
+}

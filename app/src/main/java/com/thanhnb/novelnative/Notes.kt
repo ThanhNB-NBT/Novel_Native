@@ -189,7 +189,12 @@ fun NotesScreen() {
     val groups = Notes.all(ctx).groupBy { it.novelId }.values.sortedByDescending { g -> g.maxOf { it.at } }
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            PageHeader("Trích dẫn và ghi chú của bạn", "Ghi chú", "记", back = true)
+            PageHeader("Trích dẫn và ghi chú của bạn", "Ghi chú", "记", back = true) {
+                if (groups.isNotEmpty()) IconButton({
+                    val send = Intent(Intent.ACTION_SEND).setType("text/markdown").putExtra(Intent.EXTRA_SUBJECT, "Ghi chú Gác Truyện").putExtra(Intent.EXTRA_TEXT, notesMarkdown(groups.flatten()))
+                    runCatching { ctx.startActivity(Intent.createChooser(send, "Xuất ghi chú (Markdown)")) }
+                }) { Icon(Icons.Rounded.IosShare, "Xuất ghi chú ra Markdown") }
+            }
             if (groups.isEmpty()) Empty("Chưa có gì được lưu.\nGiữ lâu một đoạn khi đọc để lưu.")
             else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 groups.forEach { g ->
@@ -216,6 +221,19 @@ fun NotesScreen() {
             }
         }
         SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
+    }
+}
+
+/** Toàn bộ ghi chú dạng Markdown: mỗi truyện một mục, trích dẫn là blockquote, ghi chú riêng in sau. */
+fun notesMarkdown(notes: List<SavedNote>): String = buildString {
+    append("# Ghi chú Gác Truyện\n")
+    notes.groupBy { it.novelId }.values.forEach { g ->
+        append("\n## ").append(g[0].title).append('\n')
+        g.sortedBy { it.chapter * 10000 + it.idx }.forEach { n ->
+            append("\n### Chương ").append(n.chapter).append("\n\n")
+            n.text.lines().forEach { append("> ").append(it).append('\n') }
+            if (n.note.isNotBlank()) append('\n').append(n.note.trim()).append('\n')
+        }
     }
 }
 

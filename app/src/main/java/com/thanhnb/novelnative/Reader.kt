@@ -128,6 +128,7 @@ internal val readerColors = listOf(
     RColor("Nâu trầm", Color(0xFF1B1611), Color(0xFFCDBDA7)),
     RColor("Giấy cũ", Color(0xFFEDE3CF), Color(0xFF33271C)),
     RColor("Mực đêm", Color(0xFF14110E), Color(0xFFD9CCB4)),
+    RColor("E-ink", Color(0xFFE4E4E2), Color(0xFF000000)), // xám giấy điện tử, chữ đen tuyền
 )
 
 internal class RFont(val key: String, val name: String, private val own: FontFamily?, val serif: Boolean) {
@@ -174,11 +175,12 @@ internal class Style {
     var page by mutableStateOf(sp.getBoolean("rd_page", false))
     var gloss by mutableStateOf(sp.getBoolean("rd_mark_gloss", false))
     var volume by mutableStateOf(sp.getBoolean("rd_volume_keys", false))
+    var flash by mutableStateOf(sp.getBoolean("rd_flash", false)) // nháy kiểu e-ink mỗi lần lật trang
     var speed by mutableFloatStateOf(sp.getFloat("rd_auto_speed", 40f))
     val rfont get() = readerFonts.first { it.key == font }
     fun save() = sp.edit().putFloat("rd_size", size).putString("rd_font", font).putInt("rd_light", light).putInt("rd_dark", dark)
         .putInt("rd_mode", mode).putFloat("rd_lh", lh).putFloat("rd_margin", margin).putBoolean("rd_justify", justify)
-        .putBoolean("rd_page", page).putBoolean("rd_mark_gloss", gloss).putBoolean("rd_volume_keys", volume)
+        .putBoolean("rd_page", page).putBoolean("rd_mark_gloss", gloss).putBoolean("rd_volume_keys", volume).putBoolean("rd_flash", flash)
         .putFloat("rd_auto_speed", speed).apply()
 }
 
@@ -273,6 +275,17 @@ fun ReaderScreen(s: Screen.Read) {
 
     var pct by remember { mutableFloatStateOf(Prefs.percent(s.novelId, s.index)) }
     val setPct = { p: Float -> pct = p.coerceIn(0f, 1f) }
+    // ước thời gian còn lại: số ký tự chương + số chương sau nó; rời chương thì học tốc độ đọc từ đoạn vừa đọc
+    val chars = remember(ch) { ch?.paragraphs?.sumOf { it.length } ?: 0 }
+    val rest = remember(ch) {
+        val n = peek<Novel>("novel", s.novelId) ?: peek<List<Novel>>("library", Session.user?.id)?.find { it.id == s.novelId }
+        ((n?.chaptersSource ?: 0) - s.index).coerceAtLeast(0)
+    }
+    DisposableEffect(s.novelId, s.index, shown) {
+        val t0 = System.currentTimeMillis()
+        val p0 = pct
+        onDispose { if (shown) ReadSpeed.learn(chars * (pct - p0), System.currentTimeMillis() - t0) }
+    }
     // ghi % khi đứng yên 1,5 giây hoặc rời chương (apply() mỗi đoạn cuộn qua ghi lại cả file prefs); stored = % đã ghi
     val stored = remember { floatArrayOf(pct) }
     fun store() { if (pct != stored[0]) { stored[0] = pct; Prefs.setPercent(s.novelId, s.index, pct) } }
@@ -407,12 +420,12 @@ fun ReaderScreen(s: Screen.Read) {
                                 Modifier.clip(RoundedCornerShape(50)).background(fg.copy(alpha = 0.07f)).clickable { sheet = 1 }.padding(start = 12.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text("Chương ${s.index}", fontFamily = Jakarta, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = fg.copy(alpha = 0.78f))
+                                Text("Chương ${s.index}", fontFamily = Jakarta, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = fg.copy(alpha = 0.78f), maxLines = 1, softWrap = false)
                                 Icon(Icons.Rounded.ExpandMore, "Mục lục", Modifier.size(18.dp))
                             }
                             Orb(modifier = Modifier.padding(start = 6.dp).size(30.dp))
                         }
-                        PctText({ pct }, fg)
+                        PctText({ pct }, fg, chars, rest)
                         val toggleTts = {
                             if (TtsPlayer.active) TtsPlayer.stop()
                             else if (paras.isNotEmpty()) scope.launch {
@@ -536,8 +549,22 @@ fun ReaderScreen(s: Screen.Read) {
 
 /** % đọc ở header: composable riêng nhận lambda → cuộn chỉ dựng lại chữ này, không cả header. */
 @Composable
-private fun PctText(pct: () -> Float, fg: Color) =
-    Text("${(pct() * 100).roundToInt()}%", Modifier.padding(end = 4.dp), style = monoStyle(11, fg.copy(alpha = READER_DIM_TEXT)))
+private fun PctText(pct: () -> Float, fg: Color, chars: Int, rest: Int) {
+    var book by remember { mutableStateOf(false) } // chạm: đổi giữa còn lại của chương và của cả truyện
+    val p = pct()
+    val left = chars * (1 - p)
+    // header chật (chip chương + linh thú + 3 nút): chế độ cả truyện bỏ % cho vừa chỗ
+    val text = when {
+        chars == 0 -> "${(p * 100).roundToInt()}%"
+        book && rest > 0 -> "cả bộ ${ReadSpeed.label(left + chars.toFloat() * rest)}"
+        else -> "${(p * 100).roundToInt()}% · ${ReadSpeed.label(left)}"
+    }
+    Text(
+        text,
+        Modifier.clickable(enabled = chars > 0 && rest > 0, onClickLabel = "Đổi ước tính chương hoặc cả truyện") { book = !book }.padding(start = 4.dp, end = 4.dp),
+        style = monoStyle(11, fg.copy(alpha = READER_DIM_TEXT)), maxLines = 1, softWrap = false,
+    )
+}
 
 /** Chuẩn hoá danh sách thuật ngữ cho [glossRanges]: bỏ khoảng trắng, bỏ term < 2 ký tự, bỏ trùng, dài trước. */
 internal fun glossTerms(terms: List<String>) = terms.map { it.trim() }.filter { it.length >= 2 }.distinct().sortedByDescending { it.length }
