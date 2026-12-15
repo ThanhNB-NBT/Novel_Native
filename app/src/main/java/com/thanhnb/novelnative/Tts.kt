@@ -63,9 +63,13 @@ object TtsPlayer {
     var rate by mutableFloatStateOf(1f) // 1 = tốc độ chuẩn của máy
         private set
     var voice by mutableStateOf<String?>(null); private set
-    /** Giọng riêng cho lời thoại (người đọc khác CÙNG gói offline với [voice]); null = đọc như lời dẫn. */
-    var dialogVoice by mutableStateOf<String?>(null); private set
-    fun pickDialog(id: String?) { dialogVoice = id; Prefs.sp.edit().putString("tts_dialog_voice", id).apply() }
+    /** Giọng riêng cho thoại nam / nữ (người đọc CÙNG gói offline với [voice]); null = đọc như lời dẫn. Thoại không rõ ai nói → nam, rồi nữ. */
+    var maleVoice by mutableStateOf<String?>(null); private set
+    var femaleVoice by mutableStateOf<String?>(null); private set
+    fun pickDialog(female: Boolean, id: String?) {
+        if (female) femaleVoice = id else maleVoice = id
+        Prefs.sp.edit().putString(if (female) "tts_voice_f" else "tts_voice_m", id).apply()
+    }
     /** Hẹn giờ tắt: 0 = tắt · -1 = hết chương này · n = n phút. [sleepLeft] = số ms còn lại (chỉ khi hẹn theo phút). */
     var sleepSel by mutableIntStateOf(0); private set
     var sleepLeft by mutableLongStateOf(0L); private set
@@ -165,7 +169,8 @@ object TtsPlayer {
     private suspend fun ensure(c: Context): String? {
         ctx = c.applicationContext
         rate = Prefs.sp.getFloat("tts_rate", 1f)
-        dialogVoice = Prefs.sp.getString("tts_dialog_voice", null)
+        maleVoice = Prefs.sp.getString("tts_voice_m", null)
+        femaleVoice = Prefs.sp.getString("tts_voice_f", null)
         OfflineVoice.check(c)
         val saved = Prefs.sp.getString("tts_voice", null)
         if (OfflineVoice.ready(saved)) { voice = saved; return null }
@@ -314,12 +319,16 @@ object TtsPlayer {
                 val offline = OfflineVoice.isOffline(v)
                 val max = if (offline) 300 else 3000 // offline sinh xong cả khối mới phát → khối ngắn cho đỡ chờ
                 // lời thoại đổi người đọc: chỉ khi cùng gói offline (khác gói = nạp thêm một engine, chậm + tốn RAM)
-                val dv = dialogVoice?.takeIf { offline && it != v && OfflineVoice.samePack(it, v) }
-                fun segs(p: String) = (if (dv != null) dialogSplit(p) else listOf(p to false))
-                    .flatMap { (t, talk) -> chunks(t, max).map { it to if (talk) dv else v } }
-                val cs = segs(paras[i])
+                val male = maleVoice?.takeIf { offline && OfflineVoice.samePack(it, v) }
+                val female = femaleVoice?.takeIf { offline && OfflineVoice.samePack(it, v) }
+                fun segs(j: Int) = (if (male != null || female != null) dialogParts(paras[j], paras.getOrNull(j - 1)) else listOf(paras[j] to 'N'))
+                    .flatMap { (t, who) ->
+                        val id = when (who) { 'N' -> v; 'M' -> male ?: v; 'F' -> female ?: v; else -> male ?: female }
+                        chunks(t, max).map { it to id }
+                    }
+                val cs = segs(i)
                 for ((k, seg) in cs.withIndex()) {
-                    if (offline) (cs.getOrNull(k + 1) ?: paras.getOrNull(i + 1)?.let { segs(it).firstOrNull() })
+                    if (offline) (cs.getOrNull(k + 1) ?: (i + 1).takeIf { it < paras.size }?.let { segs(it).firstOrNull() })
                         ?.let { (t, id) -> OfflineVoice.prefetch(ctx!!, id!!, t, rate) }
                     if (!say(seg.first, seg.second)) { stop(); return } // engine lỗi → tắt gọn thay vì kẹt im
                 }
@@ -512,17 +521,19 @@ private fun OfflinePack(p: OfflineVoice.Pack) {
             IconButton({ TtsPlayer.preview(id) }) { Icon(Icons.Rounded.PlayCircleOutline, "Nghe thử $name", tint = cs.primary) }
         }
     }
-    // gói nhiều người đọc + đang dùng gói này: chọn người đọc riêng cho lời thoại trong ngoặc kép
+    // gói nhiều người đọc + đang dùng gói này: chọn người đọc riêng cho thoại nam / nữ (đoán theo đại từ quanh ngoặc kép)
     val cur = TtsPlayer.voice
     if (has && p.voices.size > 1 && cur != null && OfflineVoice.samePack(cur, OfflineVoice.idOf(p, 0))) {
-        Text("Lời thoại (trong ngoặc kép)", Modifier.padding(top = 4.dp), style = MaterialTheme.typography.labelMedium)
-        @OptIn(ExperimentalLayoutApi::class)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val dv = TtsPlayer.dialogVoice?.takeIf { it != cur && OfflineVoice.samePack(it, cur) }
-            Opt("Như lời dẫn", dv == null) { TtsPlayer.pickDialog(null) }
-            p.voices.forEach { (sid, name) ->
-                val id = OfflineVoice.idOf(p, sid)
-                if (id != cur) Opt(name.substringBefore(" ("), dv == id) { TtsPlayer.pickDialog(id) }
+        listOf(false to TtsPlayer.maleVoice, true to TtsPlayer.femaleVoice).forEach { (female, sel) ->
+            Text(if (female) "Thoại nữ" else "Thoại nam · cả câu không rõ ai nói", Modifier.padding(top = 4.dp), style = MaterialTheme.typography.labelMedium)
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val dv = sel?.takeIf { OfflineVoice.samePack(it, cur) }
+                Opt("Như lời dẫn", dv == null) { TtsPlayer.pickDialog(female, null) }
+                p.voices.forEach { (sid, name) ->
+                    val id = OfflineVoice.idOf(p, sid)
+                    Opt(name, dv == id) { TtsPlayer.pickDialog(female, id) }
+                }
             }
         }
     }
@@ -549,4 +560,34 @@ internal fun dialogSplit(s: String): List<Pair<String, Boolean>> {
     }
     if (last < s.length) out += s.substring(last) to false
     return out.filter { (t, _) -> t.any(Char::isLetterOrDigit) } // khúc chỉ có dấu câu/khoảng trắng: bỏ, đọc lên chỉ là khoảng lặng
+}
+
+// Từ chỉ người có giới rõ trong bản dịch cổ phong; nữ đứng trước để "lão bà"/"bà lão" thắng "lão" nam
+private const val FEMALE = "nàng|cô ta|cô ấy|cô nàng|cô gái|cô nương|ả|bà ta|bà ấy|bà lão|lão bà|lão phụ|nữ tử|nữ nhân|thiếu nữ|mỹ nhân|tiểu thư|phu nhân|sư tỷ|sư muội|tỷ tỷ|muội muội|mẫu thân|thánh nữ"
+private const val MALE = "hắn|gã|lão|anh ta|anh ấy|ông ta|ông ấy|ông lão|chàng|cậu ta|cậu ấy|thằng|nam tử|nam nhân|thiếu niên|thanh niên|hán tử|đại hán|lão giả|công tử|thiếu gia|sư huynh|sư đệ|ca ca|đại ca|phụ thân"
+private val GENDER = Regex("(?iu)(?<!\\p{L})(?:($FEMALE)|($MALE))(?!\\p{L})")
+private val CLAUSE = Regex("[.!?…,;]")
+private val SENTENCE = Regex("[.!?…]")
+
+/**
+ * Giới người nói một câu thoại, đoán theo từ chỉ người ĐẦU TIÊN (thường là chủ ngữ) trong lời dẫn sát bên:
+ * 'M' nam, 'F' nữ, null = không rõ. Lời dẫn trước kết thúc bằng ":" ("Nàng cười nói:") ưu tiên hơn lời dẫn sau ("…” hắn nói.").
+ */
+internal fun genderOf(before: String, after: String): Char? {
+    fun first(s: String) = GENDER.find(s)?.let { if (it.groups[1] != null) 'F' else 'M' }
+    val b = before.trimEnd().trimEnd(':', ',')
+    fun fromBefore() = first(b.split(CLAUSE).last()) ?: first(b.split(SENTENCE).last())
+    fun fromAfter() = first(after.split(CLAUSE).first()) ?: first(after.split(SENTENCE).first())
+    return if (before.trimEnd().endsWith(':')) fromBefore() ?: fromAfter() else fromAfter() ?: fromBefore()
+}
+
+/** Đoạn → các khúc kèm vai: 'N' lời dẫn, 'M'/'F' thoại nam/nữ, '?' thoại không rõ. [prev] = đoạn trước (đoạn chỉ có thoại, đoạn trước "…nói:"). */
+internal fun dialogParts(p: String, prev: String?): List<Pair<String, Char>> {
+    val s = dialogSplit(p)
+    fun narr(k: Int) = s.getOrNull(k)?.takeIf { !it.second }?.first
+    return s.mapIndexed { k, (t, talk) ->
+        if (!talk) return@mapIndexed t to 'N'
+        val before = narr(k - 1) ?: if (k == 0) prev?.takeIf { it.trimEnd().endsWith(':') }.orEmpty() else ""
+        t to (genderOf(before, narr(k + 1).orEmpty()) ?: '?')
+    }
 }

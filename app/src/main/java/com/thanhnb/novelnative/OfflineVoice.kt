@@ -36,7 +36,11 @@ object OfflineVoice {
             listOf(0 to "Gác Truyện (nữ)")),
         Pack("csa", "Bộ 5 giọng CSA", 74, "$HF/CakeByVPBank/piper-pgl-v4-vi_VN-version39_epoch39/resolve/main/vi_VN-csa-voice-piper-v3-medium.onnx",
             listOf(0 to "Ngọc Lan (nữ)", 1 to "Minh Anh (nữ)", 2 to "Quang Huy (nam)", 3 to "Thu Hà (nữ)", 4 to "Yến Nhi (nữ)")),
-    )
+    ) + listOf("tramvang" to "Trầm Vang (nam, kể chuyện)", "diemdam" to "Điềm Đạm (nam)", "altotram" to "Alto Trầm (nữ)").map { (id, name) ->
+        // ghim commit: repo cộng đồng, đổi file ở main là gói đang tải dở/tải mới lệch nhau
+        Pack(id, "Giọng ${name.substringBefore(" (")}", 61, "$HF/vnhellboy/vietnamese-piper-voices/resolve/df2a53e0b5c8039d17e642cc8d80fa03d59374b7/vits-piper-vi_VN-$id-medium/vi_VN-$id-medium.onnx",
+            listOf(0 to name))
+    }
     private const val ESPEAK = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/espeak-ng-data.zip"
 
     /** Mã giọng: "offline:<gói>" (người đọc 0) hoặc "offline:<gói>:<sid>". Giữ "offline:vais1000" như bản trước. */
@@ -143,6 +147,8 @@ object OfflineVoice {
     private fun engineFor(c: Context, p: Pack): OfflineTts {
         engine?.let { (id, t) -> if (id == p.id) return t; t.release() } // giữ một gói trong RAM (mỗi gói ~70 MB)
         val d = dir(c, p)
+        // gói tải trước bản vá còn dòng nguyên âm đôi → lọc lại, không thì sherpa exit cả app
+        File(d, "tokens.txt").let { f -> val all = f.readLines(); val ok = all.filter(::sherpaToken); if (ok.size < all.size) f.writeText(ok.joinToString("\n", postfix = "\n")) }
         return OfflineTts(config = OfflineTtsConfig(model = OfflineTtsModelConfig(
             vits = OfflineTtsVitsModelConfig(model = File(d, "model.onnx").path, tokens = File(d, "tokens.txt").path, dataDir = espeak(c).path),
             numThreads = 2,
@@ -200,8 +206,14 @@ object OfflineVoice {
 /** tokens.txt của sherpa: mỗi dòng "<âm vị> <id>" lấy từ phoneme_id_map của Piper. */
 internal fun tokens(cfg: JSONObject): String = buildString {
     val m = cfg.getJSONObject("phoneme_id_map")
-    for (k in m.keys()) append(k).append(' ').append(m.getJSONArray(k).getInt(0)).append('\n')
+    for (k in m.keys()) "$k ${m.getJSONArray(k).getInt(0)}".takeIf(::sherpaToken)?.let { append(it).append('\n') }
 }
+
+/**
+ * sherpa chỉ nhận âm vị đúng 1 ký tự, gặp dòng khác là exit cả tiến trình (không ném lỗi Java).
+ * Piper 1.5 thêm nguyên âm đôi ("aɪ 161"…) vào map; espeak phát âm từng ký tự nên bỏ chúng không mất gì.
+ */
+internal fun sherpaToken(line: String) = line.substringBeforeLast(' ').let { it.codePointCount(0, it.length) == 1 }
 
 /**
  * Metadata sherpa cần cho Piper, mã hoá thành trường 14 (metadata_props) của ModelProto.
