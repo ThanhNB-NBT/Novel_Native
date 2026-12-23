@@ -290,21 +290,25 @@ fun Seal(char: String?, size: Dp = 20.dp) {
     }
 }
 
+/** Cỡ chữ chung cho mọi tiêu đề mục ở màn người đọc. */
+@Composable
+fun sectionTitle() = MaterialTheme.typography.headlineSmall.copy(fontFamily = Jakarta, fontWeight = FontWeight.Bold, fontSize = 20.sp, letterSpacing = (-0.4).sp)
+
 /** Đầu mục: chữ có chân + "Xem tất cả ›" màu son. */
 @Composable
 fun SectionHeader(title: String, onMore: (() -> Unit)? = null) =
     Row(Modifier.fillMaxWidth().padding(start = 20.dp, top = 18.dp, end = 12.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall.copy(fontFamily = Jakarta, fontWeight = FontWeight.Bold, fontSize = 22.sp, letterSpacing = (-0.4).sp))
+        Text(title, Modifier.weight(1f), style = sectionTitle())
         // chỉ một icon mũi tên, không khung, không chữ; vùng chạm 40dp
         if (onMore != null) IconButton(onMore) { Icon(Icons.AutoMirrored.Rounded.ArrowForward, "Xem tất cả", Modifier.size(22.dp), MaterialTheme.colorScheme.primary) }
     }
 
 val Mono = FontFamily(Font(R.font.mono_medium, FontWeight.Medium))
 
-/** Chữ số (số chương, %) dùng mono như bản Flutter. */
+/** Chữ số (số chương, %): font giao diện, chữ số đều bề ngang để thẳng cột. Mã/log cần mono thật thì dùng [Mono]. */
 @Composable
 fun monoStyle(size: Int = 12, color: Color = MaterialTheme.colorScheme.onSurfaceVariant) =
-    TextStyle(fontFamily = Mono, fontSize = size.sp, letterSpacing = (-0.3).sp, color = color)
+    TextStyle(fontFamily = MaterialTheme.typography.bodyMedium.fontFamily, fontWeight = FontWeight.Medium, fontSize = size.sp, fontFeatureSettings = "tnum", color = color)
 
 /** Ô nhỏ "tới chương": gõ số rồi bấm Đi trên bàn phím. Dùng ở danh sách chương (trang truyện) và mục lục (màn đọc). */
 @Composable

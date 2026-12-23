@@ -73,7 +73,7 @@ fun LibraryTab() {
     var reqOpen by rememberSaveable { mutableStateOf(false) }
     Column {
         if (reqOpen) RequestSheet { reqOpen = false }
-        PageHeader("Theo dõi · Đang đọc", "Tủ truyện", "藏") {
+        PageHeader("", "Tủ truyện", "") {
             IconButton({ if (uid == null) Nav.push(Screen.Login) else reqOpen = true }) { Icon(Icons.Rounded.TravelExplore, "Yêu cầu truyện mới") }
             IconButton({ Nav.push(Screen.Offline) }) { Icon(Icons.Rounded.DownloadDone, "Bản offline") }
         }
@@ -106,7 +106,7 @@ fun LibraryTab() {
                     }
                     item(span = { GridItemSpan(maxLineSpan) }, contentType = "head") {
                         Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("${novels.size} truyện", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                            Text("${novels.size} truyện", style = sectionTitle(), modifier = Modifier.weight(1f))
                             IconButton({ grid = !grid }, Modifier.size(36.dp)) {
                                 Icon(if (grid) Icons.Rounded.ViewList else Icons.Rounded.GridView, if (grid) "Dạng danh sách" else "Dạng lưới", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
@@ -148,7 +148,7 @@ private fun NewChaptersRow(list: List<Notif>, seenBefore: String, clear: () -> U
     val cs = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Mới dịch xong", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+            Text("Mới dịch xong", style = sectionTitle(), modifier = Modifier.weight(1f))
             TextButton(clear, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Đã xem hết", style = MaterialTheme.typography.labelMedium) }
         }
         // chỉ một truyện: thẻ ngang đủ rộng, thay cho một bìa nhỏ lọt thỏm bên trái hàng cuộn

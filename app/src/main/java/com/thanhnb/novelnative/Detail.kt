@@ -101,6 +101,7 @@ fun DetailScreen(id: Int) {
     val scope = rememberCoroutineScope()
     var tab by remember { mutableIntStateOf(0) }
     var desc by remember { mutableStateOf(false) }
+    var longDesc by remember { mutableStateOf(false) } // giới thiệu dài quá 6 dòng → hiện nút Xem thêm
     var asc by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
     var recap by remember { mutableStateOf(false) }
@@ -189,10 +190,12 @@ fun DetailScreen(id: Int) {
                         }
                         n.description?.let {
                             Text(
-                                it, Modifier.bounceClick { desc = !desc }.padding(20.dp, 14.dp),
+                                it, Modifier.bounceClick { desc = !desc }.padding(20.dp, 14.dp, 20.dp, if (longDesc) 4.dp else 14.dp),
                                 maxLines = if (desc) Int.MAX_VALUE else 6, overflow = TextOverflow.Ellipsis,
+                                onTextLayout = { r -> if (r.hasVisualOverflow) longDesc = true },
                                 style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp), color = cs.onSurface,
                             )
+                            if (longDesc) TextButton({ desc = !desc }, Modifier.padding(start = 8.dp)) { Text(if (desc) "Thu gọn" else "Xem thêm") }
                         }
                         // thông tin + hành động gom vào thẻ giấy với ô icon, cùng khuôn với tab Tôi
                         Column(Modifier.padding(16.dp, 4.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {

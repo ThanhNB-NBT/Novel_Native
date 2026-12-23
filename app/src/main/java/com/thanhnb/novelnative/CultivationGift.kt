@@ -77,5 +77,5 @@ fun GiftButton(novelId: Int, index: Int, fg: Color, onClaimed: () -> Unit) {
         got = null
         onClaimed()
     }
-    err?.let { m -> AlertDialog({ err = null }, containerColor = cs.card, text = { Text(m) }, confirmButton = { TextButton({ err = null }) { Text("OK") } }) }
+    err?.let { m -> AlertDialog({ err = null }, containerColor = cs.raised, text = { Text(m) }, confirmButton = { TextButton({ err = null }) { Text("OK") } }) }
 }

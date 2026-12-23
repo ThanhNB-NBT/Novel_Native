@@ -20,6 +20,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -303,8 +304,17 @@ private fun letTouchesThrough(v: View): Boolean {
 }
 
 @Composable
-private fun SpeechBubble(text: String, level: () -> Float) {
+private fun BoxScope.SpeechBubble(text: String, level: () -> Float) {
     val density = LocalDensity.current
+    // bề rộng theo chỗ trống bên cạnh linh vật, để bong bóng đứng cạnh chứ không rơi xuống đè nội dung; hẹp quá mới cho xuống dưới
+    val screen = LocalView.current
+    var side by remember { mutableIntStateOf(0) }
+    Box(Modifier.matchParentSize().onPlaced {
+        val x = it.positionInWindow().x.toInt()
+        side = max(x, screen.rootView.width - x - it.size.width)
+    })
+    if (side == 0) return
+    val maxW = with(density) { (side.toDp() - 14.dp).let { if (it < 110.dp) 220.dp else it.coerceAtMost(220.dp) } } // 14 = khe 6 + lề 8
     val pos = remember(density) { with(density) { BubblePos(6.dp.roundToPx(), 8.dp.roundToPx()) } }
     Popup(popupPositionProvider = pos, properties = PopupProperties(focusable = false)) {
         val view = LocalView.current
@@ -314,13 +324,13 @@ private fun SpeechBubble(text: String, level: () -> Float) {
         Box(
             Modifier
                 .graphicsLayer { alpha = level() }
-                .widthIn(max = 220.dp)
+                .widthIn(max = maxW)
                 .background(MaterialTheme.colorScheme.primaryContainer, shape)
                 .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
                 .padding(horizontal = 10.dp, vertical = 6.dp)
                 .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
         ) {
-            Text(text, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+            Text(text, maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
         }
     }
 }

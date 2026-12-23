@@ -128,7 +128,7 @@ private fun ChapterSheet(g: Group, close: () -> Unit, after: () -> Unit) {
     val admin = load("admin", Session.user?.id) { Api.isAdmin() }.res?.getOrNull() == true
     var act by remember { mutableStateOf<Act?>(null) }
     ConfirmDialog(act, { act = null }) { close(); after() }
-    ModalBottomSheet(close, containerColor = cs.card) {
+    ModalBottomSheet(close, containerColor = cs.raised) {
         Text(g.first.novelTitle, Modifier.padding(horizontal = 20.dp, vertical = 4.dp), style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (admin && g.jobs.any { it.status != "translating" }) TextButton({
             act = Act("Huỷ hàng đợi truyện này?", "Huỷ toàn bộ chương ĐANG CHỜ dịch của truyện (chương đang dịch chạy nốt).", "Huỷ hàng đợi", true) { AdminApi.cancelNovelQueue(g.novelId); "Đã huỷ các chương đang chờ dịch" }

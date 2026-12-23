@@ -58,9 +58,11 @@ fun JobsTab() {
                 if ((total.res?.getOrNull() ?: 0) > jobs.size) Text("Danh sách hiển thị ${jobs.size} job đầu hàng đợi", style = MaterialTheme.typography.labelMedium)
                 Spacer(Modifier.height(8.dp))
                 Pulses(beats.res?.getOrNull().orEmpty())
-                // Cảnh báo chất lượng dịch 24h (worker ghi mỗi giờ, diem_dich.canh_bao); ổn thì không hiện gì.
-                beats.res?.getOrNull()?.firstOrNull { it.optString("name") == "chat_luong" }?.s("note")?.takeIf { it.startsWith("⚠") }?.let {
-                    Text("Chất lượng dịch $it — xem tab Chất lượng", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelLarge, color = cs.error)
+                // Cảnh báo worker ghi mỗi giờ (chất lượng dịch, tên nhân vật, nguồn im); ổn thì không hiện gì.
+                beats.res?.getOrNull().orEmpty().forEach { b ->
+                    val note = b.s("note")?.takeIf { it.startsWith("⚠") } ?: return@forEach
+                    val label = when (b.optString("name")) { "chat_luong" -> "Chất lượng dịch"; "nhat_quan_ten" -> "Tên nhân vật"; "nguon_im" -> "Nguồn"; else -> return@forEach }
+                    Text("$label $note", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelLarge, color = cs.error)
                 }
                 Spacer(Modifier.height(10.dp))
                 val p = pulse.res?.getOrNull()
@@ -101,7 +103,7 @@ private fun JobsSheet(novelId: Int, l: Loader<List<JSONObject>>, close: () -> Un
     val jobs = l.res?.getOrNull().orEmpty().filter { it.getInt("novel_id") == novelId }
     var act by remember { mutableStateOf<Act?>(null) }
     var err by remember { mutableStateOf<JSONObject?>(null) }
-    ModalBottomSheet(close, containerColor = cs.card) {
+    ModalBottomSheet(close, containerColor = cs.raised) {
         Text(jobs.firstOrNull()?.optJSONObject("novels").novelTitle(novelId), Modifier.padding(horizontal = 20.dp, vertical = 4.dp), style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (jobs.isEmpty()) Empty("Không còn job nào.")
         val title = jobs.firstOrNull()?.optJSONObject("novels").novelTitle(novelId)

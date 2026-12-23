@@ -68,7 +68,7 @@ fun RequestSheet(initialQuery: String = "", close: () -> Unit) {
         }
     }
 
-    ModalBottomSheet(close, containerColor = cs.card) {
+    ModalBottomSheet(close, containerColor = cs.raised) {
         Column(Modifier.imePadding().padding(horizontal = 20.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Yêu cầu truyện mới", style = MaterialTheme.typography.titleLarge)
             Text(

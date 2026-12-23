@@ -390,7 +390,7 @@ fun CultivationScreen(tab: Boolean = false) {
         val qty = it.optInt("qty", 1)
         val g = it.optInt("grade")
         AlertDialog(
-            { picked = null }, containerColor = cs.card,
+            { picked = null }, containerColor = cs.raised,
             icon = { Box(Modifier.size(80.dp).clip(RoundedCornerShape(20.dp)).background(gradeColor(g).copy(.14f)).padding(10.dp)) { ItemArt(it) } },
             title = { Text(it.optString("name"), textAlign = TextAlign.Center) },
             text = {
@@ -421,7 +421,7 @@ fun CultivationScreen(tab: Boolean = false) {
     if (craft) CraftDialog({ craft = false }) { m -> craft = false; info = m; refresh() }
     if (recycleAll) RecycleAllDialog({ recycleAll = false }) { m -> recycleAll = false; info = m; refresh() }
     info?.let { m ->
-        AlertDialog({ info = null }, containerColor = cs.card, text = { Text(m) }, confirmButton = { TextButton({ info = null }) { Text("OK") } })
+        AlertDialog({ info = null }, containerColor = cs.raised, text = { Text(m) }, confirmButton = { TextButton({ info = null }) { Text("OK") } })
     }
 }
 
@@ -774,7 +774,7 @@ private fun FxColorDialog(variant: String?, realmCol: Color, onDone: () -> Unit)
             }
         }
     AlertDialog(
-        onDone, containerColor = cs.card,
+        onDone, containerColor = cs.raised,
         title = { Text("Màu hào quang") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {

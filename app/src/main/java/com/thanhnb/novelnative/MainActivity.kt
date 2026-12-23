@@ -292,6 +292,9 @@ private fun Tabs() {
         // mờ dần nội dung ở đầu: chữ không chồng lên đồng hồ
         Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 10.dp)
             .background(Brush.verticalGradient(0f to bg, .6f to bg.copy(.88f), 1f to Color.Transparent)))
+        // mờ dần ở đáy: chữ không lộ lẫn quanh và dưới dock
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + DockH + 34.dp)
+            .background(Brush.verticalGradient(0f to Color.Transparent, .55f to bg.copy(.8f), 1f to bg)))
         Dock(unread, glass, { pager.currentPage + pager.currentPageOffsetFraction }, Modifier.align(Alignment.BottomCenter))
     }
 }
@@ -313,7 +316,7 @@ private fun Dock(unread: Int, glass: HazeState, pos: () -> Float, modifier: Modi
     // Kính mờ kiểu ColorOS 17 (đối chiếu ảnh Ảnh + App Store, sáng/tối 15/12): xám TRUNG TÍNH (không ngả kem/nâu theo nền app),
     // nhoè mạnh để phía sau chỉ còn loang màu, viền sáng mảnh, bóng mềm. Dùng haze-blur: hazeGlass không vẽ gì trên máy thật.
     // phủ vừa đủ để chữ trên dock đọc được, còn lại để màu phía sau (đã nhoè) loang lên như ColorOS
-    val tint = if (dark) Color(0xFF1E1E21).copy(alpha = .5f) else Color(0xFFF7F7F8).copy(alpha = .56f)
+    val tint = if (dark) Color(0xFF1E1E21).copy(alpha = .66f) else Color(0xFFF7F7F8).copy(alpha = .7f)
     val style = remember(dark) {
         HazeBlurStyle {
             blurRadius(40.dp); noiseFactor(0f); backgroundColor(if (dark) Color(0xFF101012) else Color.White)

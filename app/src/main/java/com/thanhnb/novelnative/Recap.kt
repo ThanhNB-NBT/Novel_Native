@@ -99,7 +99,7 @@ fun RecapSheet(novelId: Int, upto: Int, close: () -> Unit) {
     var allCh by remember { mutableStateOf(false) }
     val cs = MaterialTheme.colorScheme
     val body = MaterialTheme.typography.bodyMedium
-    ModalBottomSheet(close, containerColor = cs.card) {
+    ModalBottomSheet(close, containerColor = cs.raised) {
         Column(Modifier.fillMaxWidth().heightIn(min = 320.dp)) {
             Text("Chuyện tới đâu rồi", Modifier.padding(20.dp, 0.dp, 20.dp, 2.dp), style = MaterialTheme.typography.titleLarge, fontFamily = Jakarta, fontWeight = FontWeight.Bold)
             Text("Tới hết chương $upto · không lộ phần sau", Modifier.padding(horizontal = 20.dp), style = body, color = cs.onSurfaceVariant)
@@ -108,7 +108,7 @@ fun RecapSheet(novelId: Int, upto: Int, close: () -> Unit) {
                 val cards = remember(res) { cardsOf(res.profiles, peopleOf(res.recaps)) }
                 val latest = res.recaps.first()
                 val rest = res.recaps.drop(1)
-                PrimaryTabRow(tab, containerColor = cs.card, modifier = Modifier.padding(top = 8.dp)) {
+                PrimaryTabRow(tab, containerColor = cs.raised, modifier = Modifier.padding(top = 8.dp)) {
                     Tab(tab == 0, { tab = 0 }, text = { Text("Diễn biến") }, unselectedContentColor = cs.onSurfaceVariant)
                     Tab(tab == 1, { tab = 1 }, text = { Text("Nhân vật") }, unselectedContentColor = cs.onSurfaceVariant)
                 }

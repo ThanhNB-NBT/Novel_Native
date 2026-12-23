@@ -112,7 +112,7 @@ fun UpdateDialog(release: Release, onDismiss: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     AlertDialog(
         onDismissRequest = { if (progress == null) onDismiss() },
-        containerColor = MaterialTheme.colorScheme.card,
+        containerColor = MaterialTheme.colorScheme.raised,
         title = { Text(if (progress == null) "Có bản mới ${release.version}" else "Đang tải bản mới…", style = MaterialTheme.typography.headlineSmall) },
         text = {
             val p = progress

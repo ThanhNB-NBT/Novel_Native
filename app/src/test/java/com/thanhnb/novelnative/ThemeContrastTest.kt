@@ -2,6 +2,7 @@ package com.thanhnb.novelnative
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -12,6 +13,7 @@ class ThemeContrastTest {
         for (a in accents) for (p in papers) for (dark in listOf(false, true)) {
             val (cs, seal) = schemeFor(a, p, dark)
             val card = cs.surfaceContainerLow
+            if (dark && !(cs.background.luminance() < card.luminance() && card.luminance() < cs.raised.luminance())) fails += "%-20s %s".format("bậc sáng", p.name)
             val sealPaper = if (dark) cs.background else Color.White // chữ trong triện, như Seal() ở Common.kt
             listOf(
                 Triple("chữ/nền", cs.onBackground to cs.background, 7f),
@@ -24,6 +26,9 @@ class ThemeContrastTest {
                 Triple("nhấn/viên thể loại", cs.primary to cs.primary.copy(.14f).compositeOver(cs.background), 4.5f),
                 Triple("nhấn/tab đang chọn", cs.primary to cs.primaryContainer, 4.5f),
                 Triple("chữ/nền nhấn nhạt", cs.onPrimaryContainer to cs.primaryContainer, 4.5f),
+                Triple("chữ phụ/hộp nổi", cs.onSurfaceVariant to cs.raised, 4.5f),
+                Triple("nhấn/hộp nổi", cs.primary to cs.raised, 4.5f),
+                Triple("lỗi/hộp nổi", cs.error to cs.raised, 4.5f),
                 Triple("lỗi/thẻ", cs.error to card, 4.5f),
                 Triple("lục/thẻ", cs.tertiary to card, 4.5f),
                 Triple("cam/thẻ", cs.secondary to card, 4.5f),

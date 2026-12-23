@@ -527,14 +527,14 @@ fun ReaderScreen(s: Screen.Read) {
         }
     }
 
-    if (sheet != 0) ModalBottomSheet({ sheet = 0 }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = MaterialTheme.colorScheme.card) {
+    if (sheet != 0) ModalBottomSheet({ sheet = 0 }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = MaterialTheme.colorScheme.raised) {
         if (sheet == 1) TocSheet(s.novelId, s.index) { sheet = 0; go(it) }
         else if (sheet == 3) TtsSheet()
         else StyleSheet(st, dark) { sheet = 0; auto = true }
     }
     menuPara?.let { p -> ParaSheet(s.novelId, s.title, s.index, paras.indexOf(p), p, { menuPara = null; editing = p }, { menuPara = null }, hitAt) { msg = it } }
     editing?.let { p ->
-        ModalBottomSheet({ editing = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = MaterialTheme.colorScheme.card) {
+        ModalBottomSheet({ editing = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = MaterialTheme.colorScheme.raised) {
             // câu gốc chỉ dùng được khi số dòng Trung khớp số đoạn Việt (dịch 1-1)
             val zh by produceState<String?>(null, s.novelId, s.index) {
                 val lines = Api.chapterZh(s.novelId, s.index)

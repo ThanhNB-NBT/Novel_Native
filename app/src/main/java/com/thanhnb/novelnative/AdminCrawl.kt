@@ -283,7 +283,7 @@ private fun SettingRow(s: JSONObject, ask: (Act) -> Unit, edit: (JSONObject) -> 
                 Text(s.settingTitle(), style = MaterialTheme.typography.titleSmall)
                 Text(key, style = monoStyle(10))
             }
-            if (!long) Text(summary ?: value, Modifier.padding(start = 10.dp), style = monoStyle(13, cs.primary))
+            if (!long) Text(summary ?: value.ifBlank { "chưa đặt" }, Modifier.padding(start = 10.dp), style = monoStyle(13, cs.primary))
         }
         // giá trị dài (chuỗi model): mỗi model một dòng
         if (long) value.split(',').map { it.trim() }.filter { it.isNotEmpty() }.forEach { part ->

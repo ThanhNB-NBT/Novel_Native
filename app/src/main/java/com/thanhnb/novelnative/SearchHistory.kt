@@ -53,7 +53,7 @@ fun SearchSuggestions(history: List<String>, pick: (String) -> Unit, remove: (St
         if (history.isNotEmpty()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.History, null, Modifier.size(18.dp), tint = cs.primary)
-                Text("Tìm kiếm gần đây", Modifier.weight(1f).padding(start = 6.dp), style = MaterialTheme.typography.titleSmall)
+                Text("Tìm kiếm gần đây", Modifier.weight(1f).padding(start = 6.dp), style = sectionTitle())
                 TextButton(clear) { Text("Xoá tất cả") }
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -72,7 +72,7 @@ fun SearchSuggestions(history: List<String>, pick: (String) -> Unit, remove: (St
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Rounded.LocalFireDepartment, null, Modifier.size(18.dp), tint = cs.primary)
-            Text("Từ khoá & Thể loại hot", Modifier.padding(start = 6.dp), style = MaterialTheme.typography.titleSmall)
+            Text("Từ khoá & Thể loại hot", Modifier.padding(start = 6.dp), style = sectionTitle())
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             HOT.forEach { tag ->

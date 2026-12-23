@@ -47,7 +47,7 @@ private fun StyleDialog(init: JSONObject, onDismiss: () -> Unit, onSave: (JSONOb
             opts.forEach { (v, label) -> FilterChip(cur == v, { set(if (cur == v) "" else v) }, { Text(label) }) }
         }
     AlertDialog(
-        onDismiss, containerColor = cs.card,
+        onDismiss, containerColor = cs.raised,
         title = { Text("Văn phong dịch") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -176,7 +176,7 @@ fun GlossaryScreen(novelId: Int) {
         }
     }
     if (confirmAudit) AlertDialog(
-        { confirmAudit = false }, containerColor = cs.card,
+        { confirmAudit = false }, containerColor = cs.raised,
         title = { Text("Quét lỗi dịch truyện này?") },
         text = { Text("Worker rà các chương đã dịch còn tiếng Trung / cụt / mất đoạn và tự xếp lại dịch. Xem kết quả ở Quản trị → tab Worker.") },
         confirmButton = { TextButton({ confirmAudit = false; act("Đã bắt đầu quét — chương lỗi sẽ tự xếp lại dịch") { Api.rpc("request_novel_audit", "p_novel_id" to novelId) } }) { Text("Bắt đầu quét") } },
@@ -185,7 +185,7 @@ fun GlossaryScreen(novelId: Int) {
     reporting?.let { t ->
         var reason by remember(t.id) { mutableStateOf("") }
         AlertDialog(
-            { reporting = null }, containerColor = cs.card,
+            { reporting = null }, containerColor = cs.raised,
             title = { Text("Báo cáo dịch sai") },
             text = { OutlinedTextField(reason, { reason = it }, label = { Text("Lý do (không bắt buộc)") }, placeholder = { Text("vd: dịch sai nghĩa, sai tên nhân vật…") }) },
             confirmButton = { TextButton({ reporting = null; act("Đã gửi báo cáo — admin sẽ xem lại") { Api.reportTerm(t.id, novelId, reason.trim()) } }) { Text("Gửi") } },
@@ -193,7 +193,7 @@ fun GlossaryScreen(novelId: Int) {
         )
     }
     if (confirmDelete) AlertDialog(
-        { confirmDelete = false }, containerColor = cs.card,
+        { confirmDelete = false }, containerColor = cs.raised,
         title = { Text("Xoá ${picked.size} thuật ngữ?") },
         text = { Text("Chương đã dịch giữ nguyên; các chương dịch sau sẽ không dùng những term này nữa.") },
         confirmButton = {
@@ -212,7 +212,7 @@ fun GlossaryScreen(novelId: Int) {
         val ok = terms.count { it.approved }
         val withWrong = terms.count { it.approved && !it.wrong.isNullOrBlank() }
         AlertDialog(
-            { confirmPatch = false }, containerColor = cs.card,
+            { confirmPatch = false }, containerColor = cs.raised,
             title = { Text("Vá chương đã dịch") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -323,7 +323,7 @@ private fun TermDialog(t: Term, onDismiss: () -> Unit, onDelete: (() -> Unit)?, 
     var type by remember { mutableStateOf(t.type) }
     var narr by remember { mutableStateOf(t.narrator.orEmpty()) }
     AlertDialog(
-        onDismiss, containerColor = cs.card,
+        onDismiss, containerColor = cs.raised,
         title = { Text(if (t.id < 0) "Thêm thuật ngữ" else "Sửa thuật ngữ") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {

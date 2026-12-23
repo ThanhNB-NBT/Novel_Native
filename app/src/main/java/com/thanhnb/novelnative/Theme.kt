@@ -126,6 +126,7 @@ fun schemeFor(a: Accent, p: Paper, dark: Boolean): Pair<ColorScheme, Color> {
     val bg = if (dark) p.dBg else p.bg
     val card = if (dark) p.dSurface else p.surface
     val alt = if (dark) p.dSurfaceAlt else p.surfaceAlt
+    val raised = if (dark) lerp(card, alt, .5f) else card // sheet, hộp thoại, menu: nổi hơn thẻ một bậc; nền sáng đã có bóng đổ nên giữ như thẻ
     val container = if (dark) a.dSoft else a.soft
     val push = if (dark) Color.White else Color.Black
     // Mọi màu dùng làm chữ phải đạt 4.5:1 trên mọi nền nó nằm lên; chưa đạt thì đẩy dần về đen (sáng) / trắng (tối) — giữ sắc, chỉ đổi độ sáng.
@@ -133,29 +134,29 @@ fun schemeFor(a: Accent, p: Paper, dark: Boolean): Pair<ColorScheme, Color> {
     val soft = vis(if (dark) p.dInkSoft else p.inkSoft, 4.5f, listOf(bg, card, alt))
     // nhãn màu nhấn hay nằm trên viên nền nhấn nhạt (primary 10–14% phủ lên nền/thẻ): nền đổi theo chính màu nhấn nên phải dò
     fun onOwnTint(c: Color) = contrast(c, c.copy(alpha = .14f).compositeOver(bg)) >= 4.5f && contrast(c, c.copy(alpha = .14f).compositeOver(card)) >= 4.5f
-    val accent = generateSequence(vis(if (dark) a.dAccent else a.accent, 4.5f, listOf(bg, card, container))) { lerp(it, push, .05f) }.take(40).let { it.firstOrNull(::onOwnTint) ?: it.last() }
-    val seal = vis(if (dark) a.dSeal else a.seal, 3f, listOf(bg, card))
+    val accent = generateSequence(vis(if (dark) a.dAccent else a.accent, 4.5f, listOf(bg, card, raised, container))) { lerp(it, push, .05f) }.take(40).let { it.firstOrNull(::onOwnTint) ?: it.last() }
+    val seal = vis(if (dark) a.dSeal else a.seal, 3f, listOf(bg, card, raised))
     val scheme = (if (dark) darkColorScheme() else lightColorScheme()).copy(
         primary = accent,
         onPrimary = onColor(accent, dark = if (dark) Color(0xFF2A140B) else Color(0xFF1B1208)), // chữ trên nút: kem hoặc mực, theo cái đọc rõ hơn
         primaryContainer = if (dark) a.dSoft else a.soft,
         onPrimaryContainer = if (dark) a.dAccent else a.deep,
-        secondary = vis(a.extra.getOrNull(1) ?: if (dark) Color(0xFFF2A65A) else Color(0xFFE8913C), 4.5f, listOf(bg, card)),
+        secondary = vis(a.extra.getOrNull(1) ?: if (dark) Color(0xFFF2A65A) else Color(0xFFE8913C), 4.5f, listOf(bg, card, raised)),
         onSecondary = Color(0xFF2B2118),
-        tertiary = vis(a.extra.getOrNull(2) ?: if (dark) Color(0xFF3DBE76) else Color(0xFF27864D), 4.5f, listOf(bg, card)),
+        tertiary = vis(a.extra.getOrNull(2) ?: if (dark) Color(0xFF3DBE76) else Color(0xFF27864D), 4.5f, listOf(bg, card, raised)),
         onTertiary = Color.White,
-        error = vis(a.extra.getOrNull(0) ?: if (dark) Color(0xFFD1544A) else Color(0xFFCE493F), 4.5f, listOf(bg, card)),
+        error = vis(a.extra.getOrNull(0) ?: if (dark) Color(0xFFD1544A) else Color(0xFFCE493F), 4.5f, listOf(bg, card, raised)),
         background = if (dark) p.dBg else p.bg,
         onBackground = ink,
         surface = if (dark) p.dBg else p.bg, // Scaffold/Surface mặc định = nền giấy
         onSurface = ink,
         surfaceVariant = if (dark) p.dSurfaceAlt else p.surfaceAlt,
         onSurfaceVariant = soft,
-        // "thẻ" (Card, sheet, dialog, menu) = giấy mới hơn nền một bậc
+        // "thẻ" (Card) = giấy mới hơn nền một bậc; sheet, dialog, menu = raised
         surfaceContainerLowest = if (dark) p.dSurface else p.surface,
         surfaceContainerLow = if (dark) p.dSurface else p.surface,
-        surfaceContainer = if (dark) p.dSurface else p.surface,
-        surfaceContainerHigh = if (dark) p.dSurface else p.surface,
+        surfaceContainer = raised,
+        surfaceContainerHigh = raised,
         surfaceContainerHighest = if (dark) p.dSurfaceAlt else p.surfaceAlt,
         outline = line,
         outlineVariant = line,
@@ -209,6 +210,9 @@ fun onColor(bg: Color, light: Color = Color(0xFFFAF5EB), dark: Color = Color(0xF
 
 /** Màu thẻ (giấy mới) — nền tách khỏi nền trang. */
 val ColorScheme.card get() = surfaceContainerLow
+
+/** Màu sheet, hộp thoại, menu — nổi hơn thẻ một bậc ở nền tối. */
+val ColorScheme.raised get() = surfaceContainerHigh
 
 /** Cặp (màu nhấn, màu nền) dựng sẵn theo phong cách hệ điều hành: tên, chỉ số trong [accents], chỉ số trong [papers]. */
 val presets = listOf(

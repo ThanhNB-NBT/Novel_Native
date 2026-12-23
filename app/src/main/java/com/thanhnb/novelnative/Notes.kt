@@ -132,7 +132,7 @@ fun ParaSheet(novelId: Int, title: String, chapter: Int, idx: Int, text: String,
         val err = Notes.put(ctx, SavedNote(novelId, title, chapter, idx, text, note, cur?.at ?: System.currentTimeMillis()), toast)
         toast(err ?: msg); close()
     }
-    ModalBottomSheet(close, containerColor = cs.card) {
+    ModalBottomSheet(close, containerColor = cs.raised) {
         Column(Modifier.imePadding().padding(horizontal = 20.dp).padding(bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             word?.let { (a, b) -> Text(text.substring(a, b), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = cs.primary) }
             Row(Modifier.height(IntrinsicSize.Min)) {

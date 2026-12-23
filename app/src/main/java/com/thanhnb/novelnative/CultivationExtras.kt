@@ -91,7 +91,7 @@ internal fun CultActions(st: JSONObject, showHalo: Boolean, onChange: () -> Unit
 @Composable
 internal fun CultSheet(k: String?, st: JSONObject, onChange: () -> Unit, close: () -> Unit) {
     if (k == null) return
-    ModalBottomSheet(close, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+    ModalBottomSheet(close, containerColor = MaterialTheme.colorScheme.raised) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp, 0.dp, 16.dp, 28.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             when (k) {
                 "dongphu" -> DongPhu(st) { onChange() }
@@ -313,7 +313,7 @@ internal fun CraftDialog(dismiss: () -> Unit, done: (String) -> Unit) {
     var kind by remember { mutableStateOf("danduoc") }
     var busy by remember { mutableStateOf(false) }
     AlertDialog(
-        dismiss, containerColor = MaterialTheme.colorScheme.card,
+        dismiss, containerColor = MaterialTheme.colorScheme.raised,
         title = { Text("Lò Luyện Đan") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -355,7 +355,7 @@ internal fun RecycleAllDialog(dismiss: () -> Unit, done: (String) -> Unit) {
     var g by remember { mutableIntStateOf(2) }
     var busy by remember { mutableStateOf(false) }
     AlertDialog(
-        dismiss, containerColor = MaterialTheme.colorScheme.card,
+        dismiss, containerColor = MaterialTheme.colorScheme.raised,
         title = { Text("Luyện hóa hàng loạt") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

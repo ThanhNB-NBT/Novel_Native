@@ -149,7 +149,7 @@ internal fun SpeedDialog(s: JSONObject, dismiss: () -> Unit) {
         if (s.until("stone_until")?.isAfter(now) == true && s.optInt("stone_pct") > 0) add(Triple("Linh thạch", "+${s.optInt("stone_pct")}%", true))
     }
     AlertDialog(
-        dismiss, containerColor = cs.card,
+        dismiss, containerColor = cs.raised,
         title = { Text("Tốc độ tu luyện") },
         text = {
             Column {
@@ -230,7 +230,7 @@ internal fun AdminAvatarDialog(
 ) {
     var gender by remember { mutableStateOf(s.optString("gender", "nam")) }
     AlertDialog(
-        dismiss, containerColor = MaterialTheme.colorScheme.card,
+        dismiss, containerColor = MaterialTheme.colorScheme.raised,
         title = { Text("Công cụ admin") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {

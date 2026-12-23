@@ -143,7 +143,7 @@ private fun BirthSheet(init: HoSoSinh?, title: String, confirm: String, err: Str
     var gio by remember { mutableStateOf(init?.gio) }
     var gioi by remember { mutableStateOf(init?.gioi) }
     var picking by remember { mutableStateOf(false) }
-    ModalBottomSheet(close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = cs.card) {
+    ModalBottomSheet(close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = cs.raised) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Eyebrow("Ngày sinh (dương lịch)")
@@ -233,7 +233,7 @@ fun LaSoScreen(h: HoSoSinh, mine: Boolean) {
         }
     }
     open?.let { c ->
-        ModalBottomSheet({ open = null }, containerColor = cs.card) { PalaceDetail(c) }
+        ModalBottomSheet({ open = null }, containerColor = cs.raised) { PalaceDetail(c) }
     }
     if (sheet != 0) {
         val scope = rememberCoroutineScope()
