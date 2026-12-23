@@ -45,6 +45,7 @@ jobs:
           # Key sai vẫn build ra APK, chỉ tới lúc gọi API mới 401 — hỏi thử server trước
           curl -fsS -o /dev/null "$SUPABASE_URL/auth/v1/settings" -H "apikey: $SUPABASE_ANON_KEY" || { echo "Server từ chối SUPABASE_ANON_KEY"; exit 1; }
           chmod +x gradlew
+          ./gradlew --console=plain :app:testDebugUnitTest
           ./gradlew --console=plain :app:assembleRelease -PversionName="${GITHUB_REF_NAME#v}" -PversionCode="$((100 + ${{ github.run_number }}))"
           mv app/build/outputs/apk/release/app-release.apk "GacTruyenNative-$GITHUB_REF_NAME.apk"
       - name: Soạn ghi chú bản phát hành

@@ -25,12 +25,15 @@
         <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
     </queries>
 
-    <!-- cleartext: endpoint dev là http://10.0.2.2:8000 qua ssh tunnel -->
+    <!-- cleartext: chỉ bật khi build với endpoint http (dev: http://10.0.2.2:8000 qua ssh tunnel), xem build.gradle.kts.
+         backup: bỏ app.xml vì nó giữ token đăng nhập -->
     <application
         android:label="Gác Truyện Native"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
-        android:usesCleartextTraffic="true"
+        android:usesCleartextTraffic="${cleartext}"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
         android:theme="@style/Theme.NovelNative">
         <activity
             android:name=".MainActivity"

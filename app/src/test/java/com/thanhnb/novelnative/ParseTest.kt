@@ -21,4 +21,15 @@ class ParseTest {
         assertEquals("Không kết nối được máy chủ — kiểm tra mạng", friendly(java.net.SocketTimeoutException()))
         assertEquals("Lỗi không rõ", friendly(null))
     }
+
+    @Test fun allPagesReadsPastThePostgrestCap() = kotlinx.coroutines.runBlocking {
+        for (n in listOf(0, 3, 1000, 2000, 5965)) {
+            val rows = List(n) { it }
+            assertEquals(rows, allPages { off -> rows.drop(off).take(1000) })
+        }
+    }
+
+    @Test fun progressKeptOnlyForTemporaryErrors() {
+        assertEquals(listOf(401, 408, 429, 500, 503), listOf(400, 401, 403, 404, 408, 409, 429, 500, 503).filter(::retryLater))
+    }
 }

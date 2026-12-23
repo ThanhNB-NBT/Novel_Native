@@ -91,14 +91,13 @@ object Notify {
             val mineKeys = mine()
             val ids = followed + mineKeys.mapNotNull { it.substringBefore(':').toIntOrNull() }
             if (ids.isEmpty()) return mark()
-            val rows = Api.get(
+            val rows = Api.getAll(
                 "chapters?select=chapter_index,novel_id,novels(title_vi,title_zh)&novel_id=in.(${ids.joinToString(",")})" +
-                    "&translation_status=eq.done&translated_at=gt.${Api.enc(last)}&limit=500",
+                    "&translation_status=eq.done&translated_at=gt.${Api.enc(last)}&order=translated_at,id",
             )
             val byNovel = HashMap<Int, MutableList<org.json.JSONObject>>()
             val done = ArrayList<String>()
-            for (i in 0 until rows.length()) {
-                val r = rows.getJSONObject(i)
+            for (r in rows) {
                 val nid = r.getInt("novel_id")
                 val key = "$nid:${r.getInt("chapter_index")}"
                 if (nid !in followed && key !in mineKeys) continue

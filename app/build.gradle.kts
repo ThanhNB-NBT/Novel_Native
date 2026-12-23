@@ -1,3 +1,4 @@
+import java.security.MessageDigest
 import java.util.Properties
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
@@ -27,8 +28,13 @@ val keystoreFile: String? = System.getenv("ANDROID_KEYSTORE_FILE")
 val sherpaAar = file("libs/sherpa-onnx-static-link-onnxruntime-1.13.8.aar")
 if (!sherpaAar.exists()) {
     sherpaAar.parentFile.mkdirs()
+    // Tải ra file tạm rồi mới đổi tên: đứt mạng giữa chừng không để lại AAR cụt. Mã băm khớp digest GitHub công bố.
+    val part = file("${sherpaAar.path}.part")
     uri("https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/${sherpaAar.name}").toURL().openStream()
-        .use { i -> sherpaAar.outputStream().use { i.copyTo(it) } }
+        .use { i -> part.outputStream().use { i.copyTo(it) } }
+    val sha = MessageDigest.getInstance("SHA-256").digest(part.readBytes()).joinToString("") { "%02x".format(it) }
+    check(sha == "b22c3fc1b6a45666d28892bb2f7694beeb77a8362d7ebd77c1a5431ec9435471") { "AAR sherpa-onnx sai mã băm: $sha" }
+    check(part.renameTo(sherpaAar)) { "Không đổi tên được $part" }
 }
 
 android {
@@ -46,6 +52,7 @@ android {
         buildConfigField("String", "SUPABASE_ANON_KEY", "\"$anonKey\"")
         buildConfigField("String", "ENDPOINT_CONFIG_URL", "\"$endpointConfigUrl\"")
         buildConfigField("String", "ENDPOINT_ALLOWED_HOSTS", "\"$endpointAllowedHosts\"")
+        manifestPlaceholders["cleartext"] = supabaseUrl.startsWith("http://") // bản phát hành dùng https → tắt
         buildConfigField("boolean", "DEMO", "false") // truyện mẫu cho đo/baseline profile (Demo.kt)
     }
 

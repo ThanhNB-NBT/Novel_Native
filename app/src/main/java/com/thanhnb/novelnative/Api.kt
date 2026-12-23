@@ -233,6 +233,19 @@ class CacheOnly : kotlin.coroutines.AbstractCoroutineContextElement(Key) {
     @Volatile var miss = false
 }
 
+/** Đọc hết các trang: PostgREST cắt mỗi query ở 1000 dòng mà không báo lỗi. Query phải có order với khoá duy nhất, không thì các trang trùng/sót dòng. */
+internal suspend fun <T> allPages(size: Int = 1000, page: suspend (offset: Int) -> List<T>): List<T> {
+    val all = ArrayList<T>()
+    while (true) {
+        val rows = page(all.size)
+        all += rows
+        if (rows.size < size) return all
+    }
+}
+
+/** Lỗi tạm (hết phiên, quá giờ, quá tải, server hỏng) → giữ tiến độ để đẩy lại; 4xx khác (truyện đã xoá…) thì thử lại cũng vô ích. */
+internal fun retryLater(code: Int) = code >= 500 || code == 401 || code == 408 || code == 429
+
 /** PostgREST + RPC trần: cùng query với app Flutter (lib/data/ trong Flutter). */
 object Api {
     private const val COLS = "id,title_vi,title_zh,author_vi,author_zh,cover_url,status,chapter_count_source," +
@@ -289,6 +302,7 @@ object Api {
 
     // parse trong IO: nơi gọi thường ở Main, mục lục/chương có thể vài trăm KB
     internal suspend fun get(path: String) = raw("GET", "rest/v1/$path").let { withContext(Dispatchers.IO) { JSONArray(it) } }
+    internal suspend fun getAll(path: String) = allPages { off -> get("$path&limit=1000&offset=$off").objs() }
     internal suspend fun rpc(name: String, vararg params: Pair<String, Any?>) = raw("POST", "rest/v1/rpc/$name", JSONObject(mapOf(*params)))
     private suspend fun insert(table: String, row: Map<String, Any?>, upsert: Boolean = false) = raw(
         "POST", "rest/v1/$table", JSONObject(row),
@@ -578,8 +592,8 @@ object Api {
 
     /** Term của truyện + term toàn cục; chưa duyệt lên trước, mới tạo lên trước. */
     suspend fun terms(novelId: Int): List<Term> =
-        get("glossary_terms?select=id,term_zh,wrong_vi,correct_vi,term_type,scope,approved,narrator_term&or=(novel_id.eq.$novelId,novel_id.is.null)&order=approved.asc,created_at.desc")
-            .objs().map {
+        getAll("glossary_terms?select=id,term_zh,wrong_vi,correct_vi,term_type,scope,approved,narrator_term&or=(novel_id.eq.$novelId,novel_id.is.null)&order=approved.asc,created_at.desc,id")
+            .map {
                 Term(it.getLong("id"), it.str("term_zh"), it.str("wrong_vi"), it.optString("correct_vi"), it.optString("term_type", "other"),
                     it.str("scope"), it.optBoolean("approved"), it.str("narrator_term"))
             }
@@ -828,7 +842,7 @@ object Api {
                 // chưa có dòng nào (truyện đọc lần đầu lúc offline) → tạo; có rồi thì bỏ qua
                 raw("POST", "rest/v1/reading_progress", JSONObject(row + mapOf("user_id" to u, "novel_id" to id)), prefer = "resolution=ignore-duplicates,return=minimal")
             } catch (e: ApiError) {
-                if (e.code >= 500) continue // server trục trặc: giữ dấu, lần sau thử lại; 4xx (truyện đã xoá…) thì bỏ
+                if (retryLater(e.code)) continue // giữ dấu, lần sau thử lại
             }
             clearDirty(id, at)
         }

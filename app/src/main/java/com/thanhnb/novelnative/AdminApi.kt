@@ -77,7 +77,7 @@ object AdminApi {
      * Job đã chạy (running) không động vào — chương đó không còn 'queued'. Yêu cầu dịch chương mới (chưa có bản) để yên.
      */
     suspend fun cancelRetranslate(novelId: Int): Int {
-        val ids = get("chapters?select=id&novel_id=eq.$novelId&translation_status=eq.queued&content_vi=not.is.null&limit=5000").map { it.getInt("id") }
+        val ids = Api.getAll("chapters?select=id&novel_id=eq.$novelId&translation_status=eq.queued&content_vi=not.is.null&order=id").map { it.getInt("id") }
         var n = 0
         ids.chunked(200).forEach { part ->
             val gone = JSONArray(Api.raw("DELETE", "rest/v1/translation_jobs?chapter_id=in.(${part.joinToString(",")})&status=eq.pending&select=chapter_id", prefer = "return=representation"))
