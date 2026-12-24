@@ -31,6 +31,11 @@ object ContinueWidget {
         OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).build()
     }
 
+    /** Truyện đọc gần nhất; null = chưa đọc hoặc đã đăng xuất. */
+    fun last(ctx: Context): Screen.Read? = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).run {
+        Screen.Read(getInt("novel", 0), getString("title", "").orEmpty(), getInt("chapter", 0)).takeIf { it.novelId > 0 && it.index > 0 }
+    }
+
     /** chapter = số chương như Screen.Read.index (đếm từ 1); gọi từ luồng nào cũng được. */
     fun update(ctx: Context, novelId: Int, title: String, chapter: Int, total: Int, coverUrl: String?) {
         val c = ctx.applicationContext

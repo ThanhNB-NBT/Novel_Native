@@ -12,6 +12,10 @@ import android.os.SystemClock
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import android.os.Bundle
+import androidx.compose.animation.core.SeekableTransitionState
+import androidx.compose.animation.core.rememberTransition
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.EnterTransition
@@ -58,7 +62,7 @@ import dev.chrisbanes.haze.blur.HazeColorEffect
 import dev.chrisbanes.haze.blur.hazeBlur
 import dev.chrisbanes.haze.rememberHazeState
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.animateColorAsState
@@ -96,10 +100,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 class MainActivity : ComponentActivity() {
-    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); openFromNotification(intent) }
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); openFromNotification(intent) }
 
     // chạm thông báo "chương dịch xong" → mở thẳng truyện đó; mở lại từ Gần đây (intent cũ) thì không
     private fun openFromNotification(i: Intent?) {
+        if (i?.action == Intent.ACTION_SEND && i.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
+            NovelRequests.shared = sharedTitle(i.getStringExtra(Intent.EXTRA_SUBJECT), i.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString())
+            if (Session.user == null) Nav.push(Screen.Login) // đăng nhập xong sheet mới hiện
+            return
+        }
         val id = i?.getIntExtra(Notify.EXTRA_NOVEL, 0) ?: 0
         if ((id > 0 || isDemo(id)) && i!!.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0)
             // widget "Đọc tiếp" gửi kèm chỉ số chương → vào thẳng màn đọc
@@ -157,17 +166,42 @@ class MainActivity : ComponentActivity() {
                 // Khoá theo cả vị trí lẫn màn: đổi chương (replace) phải ra state mới, không mang vị trí cuộn chương cũ
                 val stack = Nav.stack
                 val key = "${stack.lastIndex}:${stack.last()}"
-                BackHandler(stack.size > 1) { holder.removeState(key); Nav.pop() }
+                val nav = remember { SeekableTransitionState(stack) }
+                val scope = rememberCoroutineScope()
+                var peeking by remember { mutableStateOf(false) } // ngón tay đang vuốt Back: trang đi đều theo tay, không theo lò xo
+                var settle by remember { mutableStateOf<Job?>(null) }
+                LaunchedEffect(stack) { nav.animateTo(stack); peeking = false }
+                PredictiveBackHandler(stack.size > 1) { events ->
+                    settle?.cancel()
+                    try {
+                        events.collect { if (it.progress > 0f) { peeking = true; nav.seekTo(it.progress, stack.dropLast(1)) } }
+                        holder.removeState(key); Nav.pop()
+                    } catch (e: CancellationException) { // thả tay giữa chừng = không lùi: trượt trang về chỗ cũ
+                        settle = scope.launch {
+                            val from = nav.fraction
+                            val t0 = withFrameMillis { it }
+                            while (true) {
+                                val f = from * (1f - (withFrameMillis { it } - t0) / 160f)
+                                if (f <= 0f) break
+                                nav.seekTo(f)
+                            }
+                            nav.snapTo(stack); peeking = false
+                        }
+                        throw e
+                    }
+                }
                 AutoUpdatePrompt()
+                NovelRequests.shared?.let { t -> if (Session.user != null) key(t) { RequestSheet(t) { NovelRequests.shared = null } } }
                 Box(Modifier.fillMaxSize().mascotGaze()) {
                     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { SharedTransitionLayout { CompositionLocalProvider(LocalShared provides this) {
                         // Đẩy màn mới vào từ phải (màn cũ lùi nhẹ + mờ), lùi lại thì ngược chiều; đổi chương (cùng độ sâu) không hiệu ứng
-                        AnimatedContent(
-                            stack,
+                        rememberTransition(nav, "page").AnimatedContent(
                             transitionSpec = {
                                 val push = targetState.size - initialState.size
                                 val ease = spring<IntOffset>(dampingRatio = .86f, stiffness = 380f)
+                                val even = tween<IntOffset>(300, easing = LinearEasing)
                                 when {
+                                    push < 0 && peeking -> slideInHorizontally(even) { -it / 4 } togetherWith slideOutHorizontally(even) { it }
                                     push > 0 -> (slideInHorizontally(ease) { it } + fadeIn(tween(220))) togetherWith
                                         (slideOutHorizontally(ease) { -it / 4 } + fadeOut(tween(220, delayMillis = 60)))
                                     push < 0 -> (slideInHorizontally(ease) { -it / 4 } + fadeIn(tween(220))) togetherWith
@@ -175,7 +209,6 @@ class MainActivity : ComponentActivity() {
                                     else -> EnterTransition.None togetherWith ExitTransition.None
                                 }.apply { targetContentZIndex = if (push >= 0) 1f else 0f }
                             },
-                            label = "page",
                         ) { st ->
                             val k = "${st.lastIndex}:${st.last()}"
                             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {

@@ -6,6 +6,9 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- tải truyện về máy khi rời app (DownloadService); Android 16+ cho tiến độ lên thanh trạng thái -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- giữ lịch kiểm tra chương mới (NotifyJob) qua khởi động lại máy -->
@@ -34,10 +37,20 @@
         android:usesCleartextTraffic="${cleartext}"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
+        android:enableOnBackInvokedCallback="true"
         android:theme="@style/Theme.NovelNative">
+        <!-- singleTask: Nav là một ngăn xếp chung cả tiến trình, chia sẻ từ trình duyệt không được đẻ Activity thứ hai -->
         <activity
             android:name=".MainActivity"
-            android:exported="true" />
+            android:launchMode="singleTask"
+            android:exported="true">
+            <!-- chia sẻ trang truyện từ trình duyệt → Yêu cầu truyện mới, điền sẵn tên -->
+            <intent-filter android:label="Yêu cầu truyện">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
         <!-- biểu tượng app đổi được (AppIcon.kt): mỗi kiểu một alias mở MainActivity, bật đúng một cái; khớp iconStyles -->
         <activity-alias android:name=".LogoHolo" android:targetActivity=".MainActivity" android:exported="true" android:enabled="true"
             android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher">
@@ -104,6 +117,11 @@
         </activity-alias>
         <!-- APK bản mới tải vào cacheDir/updates, chia cho trình cài hệ thống -->
         <service android:name=".TtsService" android:exported="false" android:foregroundServiceType="mediaPlayback" />
+        <service android:name=".DownloadService" android:exported="false" android:foregroundServiceType="dataSync" />
+        <service android:name=".ListenTile" android:exported="true" android:label="Nghe tiếp" android:icon="@drawable/ic_headphones"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
+        </service>
         <service android:name=".NotifyJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
         <receiver android:name=".ContinueWidgetProvider" android:exported="false">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>

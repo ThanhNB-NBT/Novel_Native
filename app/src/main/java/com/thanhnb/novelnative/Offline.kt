@@ -6,6 +6,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -16,19 +17,30 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Bản offline: chương đã dịch lưu SQLite. Api.novel/toc/chapter tự rơi về đây khi mất mạng,
@@ -60,6 +72,17 @@ object Offline {
     /** Truyện đang tải: novelId → (đã tải, cần tải). Sống ngoài màn hình nên rời trang vẫn tải tiếp. */
     var running by mutableStateOf(mapOf<Int, Pair<Int, Int>>())
         private set
+
+    private val jobs = ConcurrentHashMap<Int, Job>()
+    private val names = ConcurrentHashMap<Int, String>()
+    fun name(novelId: Int) = names[novelId] ?: "Đang tải truyện"
+    fun cancelAll() = jobs.values.forEach { it.cancel() }
+
+    // hai truyện tải song song cùng sửa map này từ luồng IO
+    private fun progress(novelId: Int, p: Pair<Int, Int>?) {
+        synchronized(this) { running = if (p == null) running - novelId else running + (novelId to p) }
+        DownloadService.sync(app)
+    }
 
     fun init(c: Context) {
         if (::app.isInitialized) return
@@ -122,6 +145,28 @@ object Offline {
         ).use { c -> buildList { while (c.moveToNext()) add(Item(Api.novel(JSONObject(c.getString(0))), c.getInt(1))) } }
     }
 
+    class Hit(val novelId: Int, val index: Int, val title: String, val snippet: String, val at: Int)
+
+    /**
+     * Tìm chữ trong mọi chương đã tải, xếp theo truyện rồi theo chương.
+     * shortcut: quét cả bảng mỗi lần tìm, đổi sang FTS khi kho offline lên hàng trăm MB và thấy chậm.
+     */
+    suspend fun search(q: String): List<Hit> = withContext(Dispatchers.IO) {
+        db.rawQuery(
+            "select novel_id, chapter_index, title_vi, content_vi from chapters where content_vi like ?1 escape '\\' or title_vi like ?1 escape '\\' order by novel_id, chapter_index",
+            arrayOf(likePattern(q)),
+        ).use { c ->
+            buildList {
+                while (c.moveToNext()) {
+                    ensureActive() // gõ tiếp thì bỏ lượt tìm cũ
+                    val title = c.getString(2)?.trimStart('#', ' ')?.ifBlank { null } ?: "Chương ${c.getInt(1)}"
+                    val (s, at) = snippet(c.getString(3).orEmpty(), q) ?: if (findWord(title, q) >= 0) "" to 0 else continue
+                    add(Hit(c.getInt(0), c.getInt(1), title, s, at))
+                }
+            }
+        }
+    }
+
     fun sizeMb() = file.length() / (1024f * 1024f)
 
     suspend fun delete(novelId: Int) {
@@ -145,10 +190,12 @@ object Offline {
      */
     fun start(novelId: Int) {
         if (novelId in running) return
-        running = running + (novelId to (0 to 0))
-        scope.launch {
+        progress(novelId, 0 to 0)
+        DownloadService.start(app)
+        jobs[novelId] = scope.launch {
             val r = runCatching {
                 val novel = rows("novels?select=*,sources(name,label)&id=eq.$novelId").first()
+                names[novelId] = Api.novel(novel).title
                 // ghi truyện trước: tải dở (mất mạng, tắt app) vẫn thấy phần đã có và bấm tiếp được
                 io {
                     db.insertWithOnConflict("novels", null, ContentValues().apply {
@@ -171,22 +218,52 @@ object Offline {
                 }
                 val need = server.filter { local[it.getInt("chapter_index")] != it.optString("updated_at") }.map { it.getInt("chapter_index") }
                 need.chunked(100).forEachIndexed { i, part ->
-                    running = running + (novelId to (i * 100 to need.size))
+                    progress(novelId, i * 100 to need.size)
                     save(novelId, rows("chapters?select=chapter_index,title_vi,content_vi,updated_at&novel_id=eq.$novelId&chapter_index=in.(${part.joinToString(",")})"))
                 }
                 server.size to need.size
             }
-            withContext(Dispatchers.Main) {
-                running = running - novelId
+            withContext(NonCancellable + Dispatchers.Main) { // bấm Dừng vẫn phải dọn trạng thái
+                jobs -= novelId
+                progress(novelId, null)
                 version++
                 val text = r.fold(
                     { (all, got) -> if (all == 0) "Truyện chưa có chương nào dịch xong" else if (got == 0) "Bản offline đã mới nhất · $all chương" else "Đã tải $got chương · có $all chương offline" },
-                    { "Tải offline dừng: ${friendly(it)}" },
+                    { if (it is CancellationException) "Đã dừng tải · bấm lại để tải tiếp" else "Tải offline dừng: ${friendly(it)}" },
                 )
-                Toast.makeText(app, text, Toast.LENGTH_SHORT).show()
+                if (!DownloadService.done(app, novelId, name(novelId), text)) Toast.makeText(app, text, Toast.LENGTH_SHORT).show()
             }
         }
     }
+}
+
+/** LIKE của SQLite chỉ gộp hoa/thường với ASCII ("đ" ≠ "Đ") → chữ có dấu thay bằng "_" để lọc thô, [snippet] so lại cho đúng. */
+internal fun likePattern(q: String) = buildString {
+    append('%')
+    q.codePoints().forEach { c ->
+        if (c > 127) append('_') else { if (c.toChar() in "%_\\") append('\\'); append(c.toChar()) }
+    }
+    append('%')
+}
+
+/** Vị trí khớp trọn tiếng đầu tiên, không phân biệt hoa thường ("quan" không khớp "quang"); -1 = không có. */
+internal fun findWord(text: String, q: String): Int {
+    var i = text.indexOf(q, ignoreCase = true)
+    while (i >= 0) {
+        if (text.getOrNull(i - 1)?.isLetterOrDigit() != true && text.getOrNull(i + q.length)?.isLetterOrDigit() != true) return i
+        i = text.indexOf(q, i + 1, ignoreCase = true)
+    }
+    return -1
+}
+
+/** Đoạn chữ quanh chỗ khớp đầu tiên và vị trí khớp trong đoạn; null = không có. */
+internal fun snippet(text: String, q: String): Pair<String, Int>? {
+    val i = findWord(text, q)
+    if (i < 0) return null
+    val from = if (i <= 40) 0 else text.indexOf(' ', i - 40).let { if (it in 0 until i) it + 1 else i }
+    val to = (i + q.length + 80).coerceAtMost(text.length)
+    val head = if (from > 0) "…" else ""
+    return head + text.substring(from, to).replace('\n', ' ') + (if (to < text.length) "…" else "") to head.length + i - from
 }
 
 /** Thẻ trên trang chi tiết: tải / cập nhật / xoá bản offline của một truyện. */
@@ -230,6 +307,24 @@ fun OfflineCard(n: Novel) {
     )
 }
 
+@Composable
+private fun HitRow(h: Offline.Hit, q: String, novel: String) {
+    val cs = MaterialTheme.colorScheme
+    Column(
+        Modifier.fillMaxWidth().clickable { Nav.push(if (Session.user == null) Screen.Login else Screen.Read(h.novelId, novel, h.index)) }.padding(20.dp, 10.dp),
+        Arrangement.spacedBy(2.dp),
+    ) {
+        Text(if (h.title.startsWith("Chương")) h.title else "Chương ${h.index} · ${h.title}", style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (h.snippet.isNotEmpty()) Text(
+            buildAnnotatedString {
+                append(h.snippet)
+                addStyle(SpanStyle(cs.primary, fontWeight = FontWeight.Bold), h.at, h.at + q.length)
+            },
+            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
 /** Quản lý truyện đã tải: dung lượng, dọn tất cả, xoá từng truyện. */
 @Composable
 fun OfflineScreen() {
@@ -237,10 +332,49 @@ fun OfflineScreen() {
     val scope = rememberCoroutineScope()
     var confirm by remember { mutableStateOf(false) }
     val cs = MaterialTheme.colorScheme
+    var q by rememberSaveable { mutableStateOf("") }
+    val find = java.text.Normalizer.normalize(q.trim(), java.text.Normalizer.Form.NFC) // bàn phím có thể gõ dấu rời
+    var hits by remember { mutableStateOf<Result<List<Offline.Hit>>?>(null) }
+    var open by remember(find) { mutableStateOf(emptySet<Int>()) } // truyện đang mở hết kết quả
+    LaunchedEffect(find, Offline.version) {
+        hits = null
+        if (find.length < 2) return@LaunchedEffect
+        delay(300)
+        hits = runCatching { Offline.search(find) }.onFailure { if (it is CancellationException) throw it }
+    }
+    BackHandler(q.isNotEmpty()) { q = "" }
     BlurHeaderPage({ PageHeader("Đọc không cần mạng", "Bản offline", "存", back = true) }) { top ->
         Loaded(l) { list ->
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = top, bottom = 24.dp)) {
                 if (list.isEmpty()) return@LazyColumn item { Empty("Chưa tải truyện nào về máy.\nMở một truyện → Đọc offline.", "Chọn trong Tủ truyện", Nav::shelf) }
+                item(key = "find") {
+                    TextField(
+                        q, { q = it.take(60) }, Modifier.fillMaxWidth().padding(16.dp, 8.dp),
+                        placeholder = { Text("Tìm chữ trong chương đã tải") },
+                        leadingIcon = { Icon(Icons.Rounded.Search, null) },
+                        trailingIcon = { if (q.isNotEmpty()) IconButton({ q = "" }) { Icon(Icons.Rounded.Clear, "Xoá") } },
+                        singleLine = true, shape = RoundedCornerShape(28.dp),
+                        colors = TextFieldDefaults.colors(
+                            focusedContainerColor = cs.card, unfocusedContainerColor = cs.card,
+                            focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
+                        ),
+                    )
+                }
+                if (find.length >= 2) {
+                    val r = hits ?: return@LazyColumn item { Box(Modifier.fillMaxWidth().padding(32.dp), Alignment.Center) { CircularProgressIndicator(strokeWidth = 3.dp) } }
+                    val byNovel = r.getOrElse { e -> return@LazyColumn item { Empty(friendly(e)) } }.groupBy { it.novelId }
+                    if (byNovel.isEmpty()) return@LazyColumn item { Empty("Không thấy “$find” trong các chương đã tải.") }
+                    list.forEach { i ->
+                        val found = byNovel[i.novel.id] ?: return@forEach
+                        val all = byNovel.size == 1 || i.novel.id in open
+                        item(key = "h${i.novel.id}") { Eyebrow("${i.novel.title} · ${found.size} chương", Modifier.padding(20.dp, 12.dp, 20.dp, 4.dp)) }
+                        items(if (all) found else found.take(3), key = { "${it.novelId}:${it.index}" }) { h -> HitRow(h, find, i.novel.title) }
+                        if (!all && found.size > 3) item(key = "m${i.novel.id}") {
+                            TextButton({ open = open + i.novel.id }, Modifier.padding(horizontal = 8.dp)) { Text("Xem cả ${found.size} chương") }
+                        }
+                    }
+                    return@LazyColumn
+                }
                 item {
                     Column(Modifier.fillMaxWidth()) {
                         Row(Modifier.padding(20.dp, 8.dp), verticalAlignment = Alignment.CenterVertically) {

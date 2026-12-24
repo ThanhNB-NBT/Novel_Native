@@ -25,6 +25,9 @@ import org.json.JSONObject
 
 /** Yêu cầu truyện mới (bảng novel_requests): worker tìm tên gốc, crawl về rồi tự thêm vào tủ. */
 object NovelRequests {
+    /** Tên truyện vừa được chia sẻ từ app khác; khác null = MainActivity mở [RequestSheet] điền sẵn. */
+    var shared by mutableStateOf<String?>(null)
+
     suspend fun mine(): List<JSONObject> {
         val uid = Session.user?.id ?: return emptyList()
         val a = Api.get("novel_requests?select=id,query,status,note,novel_id,created_at,novels(title_vi,title_zh)&user_id=eq.$uid&order=created_at.desc&limit=20")
@@ -37,6 +40,20 @@ object NovelRequests {
     }
 
     suspend fun remove(id: Int) { Api.delete("novel_requests?id=eq.$id") }
+}
+
+/**
+ * Rút tên truyện từ nội dung chia sẻ của trình duyệt: ưu tiên chữ kèm theo (đoạn bôi đen), rồi tới tiêu đề trang; bỏ link và đuôi tên web.
+ * Chỉ đoán gần đúng, người dùng còn sửa được trong ô. Rỗng = chỉ có link.
+ */
+internal fun sharedTitle(subject: String?, text: String?): String {
+    val raw = text.orEmpty().replace(Regex("""https?://\S+"""), " ").trim().ifEmpty { subject.orEmpty().trim() }
+    val line = raw.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty()
+    val name = Regex("《(.+?)》").find(line)?.groupValues?.get(1)
+        ?: line.split(Regex("""[_|｜(（【\[,，]|\s[-–—]\s|(?<=\p{IsHan})[-–—]""")).firstOrNull { it.isNotBlank() }.orEmpty()
+    return name.trim(' ', '"', '“', '”', '\'', '「', '」')
+        .replace(Regex("(最新章节|全文阅读|免费阅读|无弹窗|在线阅读|txt下载).*$"), "")
+        .replace(Regex("^(đọc truyện|đọc|truyện)\\s+", RegexOption.IGNORE_CASE), "").trim().take(100)
 }
 
 /**

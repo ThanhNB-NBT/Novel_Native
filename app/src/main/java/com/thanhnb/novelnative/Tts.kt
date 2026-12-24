@@ -60,6 +60,8 @@ object TtsPlayer {
     /** Đoạn NỘI DUNG đang đọc (khớp chỉ số đoạn màn đọc; -1 = đang đọc tiêu đề / chưa đọc). */
     var paraAt by mutableIntStateOf(-1); private set
     val active get() = novelId != null
+    /** Đang tải chương cho [startLast], chưa phát. */
+    var opening = false; private set
     var rate by mutableFloatStateOf(1f) // 1 = tốc độ chuẩn của máy
         private set
     var voice by mutableStateOf<String?>(null); private set
@@ -213,7 +215,7 @@ object TtsPlayer {
     /** Bắt đầu đọc từ đoạn nội dung [from]; [seed]/[title] là đoạn màn đọc đang hiện để highlight khớp tuyệt đối. */
     suspend fun start(c: Context, novelId: Int, chapter: Int, from: Int, seed: List<String>, title: String?): String? {
         val warn = ensure(c)
-        stop()
+        if (active) stop() // chưa nghe thì đừng stop(): nó tắt luôn service mà ô "Nghe tiếp" vừa dựng
         this.novelId = novelId
         this.chapter = chapter
         playing = true; Mascot.listening = true
@@ -234,8 +236,37 @@ object TtsPlayer {
         return warn
     }
 
+    /** Ô "Nghe tiếp": đọc truyện gần nhất từ chỗ dừng. Gọi khi TtsService đã ở foreground. */
+    fun startLast(c: Context) {
+        if (active || opening) return
+        Notify.boot(c)
+        opening = true
+        scope.launch {
+            val msg = try {
+                val s = ContinueWidget.last(c)
+                val ch = s?.let { Api.chapter(it.novelId, it.index) }
+                when {
+                    s == null -> "Chưa có truyện nào để nghe tiếp"
+                    ch?.status != "done" -> "Chương ${s.index} chưa dịch xong"
+                    else -> start(c, s.novelId, s.index, (Prefs.percent(s.novelId, s.index) * ch.paragraphs.size).toInt(), ch.paragraphs, ch.title)
+                }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { friendly(e) }
+            opening = false
+            if (!active) c.stopService(Intent(c, TtsService::class.java))
+            ListenTile.refresh()
+            msg?.let { android.widget.Toast.makeText(c, it, android.widget.Toast.LENGTH_LONG).show() }
+        }
+    }
+
+    // nhớ đoạn đang nghe như màn đọc nhớ chỗ cuộn, để lần sau (cả từ ô "Nghe tiếp") vào đúng chỗ
+    private fun keepPlace() {
+        val n = novelId ?: return
+        if (paraAt > 0 && !isDemo(n)) Prefs.setPercent(n, chapter, paraAt.toFloat() / (paras.size - lead))
+    }
+
     fun pause() {
         if (!active) return
+        keepPlace()
         lostTransient = false
         job?.cancel()
         tts?.stop()
@@ -267,6 +298,7 @@ object TtsPlayer {
     }
 
     fun stop() {
+        keepPlace()
         sleep(0)
         job?.cancel()
         tts?.stop()
@@ -281,6 +313,7 @@ object TtsPlayer {
         hush?.run { runCatching { stop() }; release() }; hush = null
         session = null
         ctx?.let { it.stopService(Intent(it, TtsService::class.java)) }
+        ListenTile.refresh()
     }
 
     private fun launchLoop(nid: Int, ch: Int, from: Int, seed: List<String>?, title: String?, resumeAt: Int?) {
@@ -310,6 +343,7 @@ object TtsPlayer {
                 startAt = contentFrom.coerceIn(0, content.size) + lead
                 contentFrom = 0 // chỉ chương đầu tôn trọng vị trí bắt đầu
             }
+            if (chapter != index) reached(nid, index)
             chapter = index
             sync()
             for (i in startAt until paras.size) {
@@ -338,6 +372,14 @@ object TtsPlayer {
             startAt = null
             index++ // hết chương → đọc tiếp chương sau
         }
+    }
+
+    /** Máy đọc tự sang chương: lưu tiến độ ở đây vì màn đọc có thể đã đóng. */
+    private fun reached(nid: Int, index: Int) {
+        val c = ctx ?: return
+        if (Session.user == null || isDemo(nid)) return
+        ContinueWidget.last(c)?.takeIf { it.novelId == nid }?.let { ContinueWidget.update(c, nid, it.title, index, 0, null) }
+        scope.launch { runCatching { Api.saveProgress(nid, index) } } // gửi hụt đã có dấu dirty_, lần sau đẩy bù
     }
 
     private suspend fun say(text: String, id: String? = voice): Boolean {
@@ -388,6 +430,7 @@ object TtsPlayer {
                 .putString(MediaMetadata.METADATA_KEY_ALBUM, "Gác Truyện · chương $chapter").build())
         }
         runCatching { c.startForegroundService(Intent(c, TtsService::class.java)) } // gọi lại = cập nhật thông báo
+        ListenTile.refresh()
     }
 }
 
@@ -402,8 +445,9 @@ class TtsService : Service() {
             "prev" -> TtsPlayer.skip(-1)
             "next" -> TtsPlayer.skip(1)
             "stop" -> { TtsPlayer.stop(); stopSelf(); return START_NOT_STICKY }
+            "last" -> TtsPlayer.startLast(applicationContext)
         }
-        if (!TtsPlayer.active) { stopSelf(); return START_NOT_STICKY }
+        if (!TtsPlayer.active && !TtsPlayer.opening) { stopSelf(); return START_NOT_STICKY }
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel("tts", "Nghe truyện", NotificationManager.IMPORTANCE_LOW))
         fun act(a: String, icon: Int, label: String) = Notification.Action.Builder(
@@ -414,7 +458,7 @@ class TtsService : Service() {
         val n: Notification = Notification.Builder(this, "tts")
             .setSmallIcon(android.R.drawable.ic_lock_silent_mode_off)
             .setContentTitle("Gác Truyện · đang nghe truyện")
-            .setContentText("Chương ${TtsPlayer.chapter}" + if (TtsPlayer.paused) " · tạm dừng" else "")
+            .setContentText(if (TtsPlayer.opening) "Đang mở chương…" else "Chương ${TtsPlayer.chapter}" + if (TtsPlayer.paused) " · tạm dừng" else "")
             .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true).setVisibility(Notification.VISIBILITY_PUBLIC)
             .addAction(act("prev", android.R.drawable.ic_media_previous, "Chương trước"))
             .addAction(if (TtsPlayer.paused) act("resume", android.R.drawable.ic_media_play, "Tiếp tục") else act("pause", android.R.drawable.ic_media_pause, "Tạm dừng"))

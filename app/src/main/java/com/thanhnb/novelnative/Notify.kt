@@ -46,6 +46,12 @@ object Notify {
         )
     }
 
+    /** Phần lõi cho tiến trình được dựng không qua MainActivity ([NotifyJob], ô [ListenTile]); đã có phiên thì thôi. */
+    fun boot(ctx: Context) {
+        if (Session.user != null) return
+        Prefs.init(ctx); Endpoint.start(MainScope()); Offline.init(ctx); init(ctx); Session.load()
+    }
+
     fun init(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(
@@ -129,7 +135,7 @@ class NotifyJob : JobService() {
     private var job: Job? = null
 
     override fun onStartJob(p: JobParameters): Boolean {
-        if (Session.user == null) { Prefs.init(this); Endpoint.start(MainScope()); Notify.init(this); Session.load() }
+        Notify.boot(this)
         if (Session.user == null) return false
         val app = applicationContext
         job = CoroutineScope(Dispatchers.IO).launch { Notify.checkMissed(app); jobFinished(p, false) }
