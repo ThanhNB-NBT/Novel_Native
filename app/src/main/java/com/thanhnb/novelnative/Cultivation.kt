@@ -1,5 +1,6 @@
 package com.thanhnb.novelnative
 
+import androidx.compose.material.icons.rounded.SelfImprovement
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -270,7 +271,13 @@ fun CultivationScreen(tab: Boolean = false) {
         val header = @Composable { MascotHeader(back = !tab, onAdmin = if (admin) ({ adminEdit = true }) else null) }
         // có nhân vật thì header nằm trong danh sách và cuộn đi cùng
         if (st.res?.getOrNull()?.strOrNull("race") == null) header()
-        if (Session.user == null) { Empty("Đăng nhập để bắt đầu tu hành."); return@Column }
+        if (Session.user == null) {
+            // chữ nằm trên tranh núi: phải có tấm nền mới đọc được
+            Box(Modifier.fillMaxSize().padding(horizontal = 32.dp).padding(bottom = 96.dp), Alignment.Center) {
+                NeedLogin("Đăng nhập để bắt đầu tu hành", Icons.Rounded.SelfImprovement, Modifier.fillMaxWidth().background(cs.surface.copy(.9f), RoundedCornerShape(28.dp)))
+            }
+            return@Column
+        }
         Loaded(st, loading = { CultSkeleton(tab) }) { s ->
             if (s.strOrNull("race") == null) {
                 AvatarPicker { race, gender -> act { CultApi.setAvatar(race, gender); "Đã nhập ${RaceNames[race]} — bắt đầu tu hành!" } }

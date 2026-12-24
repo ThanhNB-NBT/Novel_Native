@@ -527,8 +527,8 @@ fun Eyebrow(text: String, modifier: Modifier = Modifier) =
     Text(text.uppercase(), modifier, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, letterSpacing = 2.sp, fontSize = 13.sp)
 
 @Composable
-fun NeedLogin(why: String, icon: ImageVector = Icons.AutoMirrored.Rounded.MenuBook) = Column(
-    Modifier.fillMaxSize().padding(32.dp),
+fun NeedLogin(why: String, icon: ImageVector = Icons.AutoMirrored.Rounded.MenuBook, modifier: Modifier = Modifier.fillMaxSize()) = Column(
+    modifier.padding(32.dp),
     verticalArrangement = Arrangement.Center,
     horizontalAlignment = Alignment.CenterHorizontally,
 ) {

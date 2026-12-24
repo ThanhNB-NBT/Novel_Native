@@ -23,10 +23,10 @@ private class GuideItem(val icon: ImageVector, val title: String, val sub: Strin
 
 private val sections = listOf(
     GuideItem(
-        Icons.Rounded.Swipe, "Làm quen với 4 tab", "Bố cục chính của app",
+        Icons.Rounded.Swipe, "Làm quen với 5 tab", "Bố cục chính của app",
         listOf(
-            "Thanh dưới cùng có 4 tab: Tủ truyện · Khám phá · Thông báo · Tôi.",
-            "Bấm vào tab để chuyển; tab đang chọn mở rộng ra kèm tên.",
+            "Thanh dưới cùng có 5 tab: Tủ truyện · Khám phá · Tu Tiên (nút tròn ở giữa) · Lịch âm · Tôi.",
+            "Giữ lâu màn hình chính của điện thoại → Tiện ích → Gác Truyện để thêm ô \"Đọc tiếp\", kéo to nhỏ tuỳ ý.",
             "Đăng nhập ở tab Tôi (hoặc khi app yêu cầu) để dùng tủ sách, theo dõi truyện và yêu cầu dịch.",
         ),
     ),
@@ -54,7 +54,7 @@ private val sections = listOf(
             "Chế độ lật trang: vuốt ngang hoặc dùng phím âm lượng (bật trong cài đặt đọc). Chế độ cuộn có TỰ CUỘN với tốc độ tuỳ chỉnh.",
             "Đọc hết chương, vuốt thêm một lần để sang chương kế.",
         ),
-        tip = "Muốn NGHE truyện: menu ⋮ → Nghe truyện. App đọc thành tiếng, tô đoạn đang đọc, có hẹn giờ tắt và nghe được khi tắt màn hình.",
+        tip = "Muốn NGHE truyện: bấm icon tai nghe ở đầu trang đọc. App đọc thành tiếng, tô đoạn đang đọc, có hẹn giờ tắt và nghe được khi tắt màn hình.",
     ),
     GuideItem(
         Icons.Rounded.EditNote, "Sửa chỗ dịch sai", "Góp ý bản dịch ngay trong màn đọc",
@@ -68,7 +68,7 @@ private val sections = listOf(
         Icons.Rounded.Bookmarks, "Tủ truyện & tiến độ đọc", "Theo dõi truyện, đọc tiếp, chương mới",
         listOf(
             "Tab Tủ truyện liệt kê truyện bạn theo dõi kèm thanh tiến độ; chạm vào dòng truyện để ĐỌC TIẾP đúng chương đang dở.",
-            "Tab Thông báo hiện chương mới dịch xong của truyện trong tủ (7 ngày gần nhất).",
+            "Hàng \"Mới dịch xong\" ở đầu Tủ truyện hiện truyện có chương mới trong 7 ngày gần nhất.",
             "Menu ⋮ trên mỗi truyện: xem thông tin hoặc xoá khỏi tủ.",
         ),
     ),
@@ -85,6 +85,8 @@ private val sections = listOf(
         listOf(
             "Ở trang truyện bấm thẻ \"Đọc offline\" để tải các chương đã dịch về máy.",
             "Mất mạng vẫn mở truyện, mục lục và đọc chương đã tải; có mạng lại thì chương được cập nhật nếu bản dịch đổi.",
+            "Rời app vẫn tải tiếp; tiến độ và nút \"Dừng tải\" nằm ở thanh thông báo.",
+            "Trong màn Bản offline có ô tìm chữ trong các chương đã tải.",
             "Quản lý, cập nhật hoặc xoá bản tải ở Tủ truyện → icon tải xuống góc phải.",
         ),
     ),
@@ -96,7 +98,7 @@ fun GuideScreen() {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, top, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
                 Text(
-                    "App đọc truyện Trung dịch máy sang tiếng Việt. Mỗi mục dưới đây là một tính năng — bấm để xem các bước dùng.",
+                    "App đọc truyện Trung, Nhật dịch máy sang tiếng Việt. Mỗi mục dưới đây là một tính năng — bấm để xem các bước dùng.",
                     Modifier.padding(4.dp, 4.dp, 4.dp, 6.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }

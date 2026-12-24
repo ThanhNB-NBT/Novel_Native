@@ -2,6 +2,7 @@ package com.thanhnb.novelnative
 
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.ui.graphics.MeshGradientPainter
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.paint
 import android.app.Activity
 import androidx.compose.foundation.background
@@ -157,7 +158,9 @@ fun DetailScreen(id: Int) {
             BoxWithConstraints(
                 Modifier.fillMaxSize().clipToBounds().nestedScroll(conn)
                     .then(if (mesh != null) Modifier.paint(mesh, contentScale = ContentScale.FillBounds, alpha = if (dark) .2f else .26f).background(Brush.verticalGradient(listOf(Color.Transparent, cs.background), endY = 2200f))
-                    else Modifier.background(Brush.verticalGradient(listOf((amb ?: Color.Transparent).copy(alpha = if (dark) .16f else .2f), Color.Transparent), endY = 2200f))),
+                    else Modifier.background(Brush.verticalGradient(listOf((amb ?: Color.Transparent).copy(alpha = if (dark) .16f else .2f), Color.Transparent), endY = 2200f)))
+                    // mép giấy bo tròn tô màu `tail`: nền dưới nó cũng bắt đầu từ `tail` rồi mới loang ra màu bìa, không thì lộ một đường cắt ngang
+                    .drawBehind { val y = headH - off; drawRect(Brush.verticalGradient(listOf(tail, tail.copy(alpha = 0f)), startY = y, endY = y + 320.dp.toPx())) },
             ) {
             val pageH = with(density) { (constraints.maxHeight - top - tabsH).coerceAtLeast(0).toDp() }
             // thu gần hết: dải còn sót dưới thanh trạng thái phủ dần màu giấy, icon thanh trạng thái đổi theo nền
@@ -244,7 +247,7 @@ fun DetailScreen(id: Int) {
                         if (!placed && cur != null && chapters.isNotEmpty()) { placed = true; list.scrollToItem((pos(cur) - 3).coerceAtLeast(0)) }
                     }
                         // hàng điều khiển ghim ngoài danh sách: danh sách tự cuộn tới chương đang đọc thì vẫn bấm được
-                        Row(Modifier.padding(20.dp, 8.dp, 8.dp, 0.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (chapters.isNotEmpty()) Row(Modifier.padding(20.dp, 8.dp, 8.dp, 0.dp), verticalAlignment = Alignment.CenterVertically) {
                             if (selecting) {
                                 Text("Đã chọn ${sel.size}", Modifier.weight(1f), style = monoStyle(13, cs.primary))
                                 IconButton({ sel = chapters.filter { it.done }.map { it.index }.toSet() }) { Icon(Icons.Rounded.DoneAll, "Chọn hết chương đã dịch") }

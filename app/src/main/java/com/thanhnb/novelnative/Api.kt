@@ -372,7 +372,7 @@ object Api {
         val st = j.optJSONObject("source_stats")
         fun num(k: String) = st?.takeIf { it.has(k) && !it.isNull(k) }?.optDouble(k)?.takeIf { !it.isNaN() }
         return listOfNotNull(
-            if (j.has("word_count") && !j.isNull("word_count")) "${short(j.optDouble("word_count"))} chữ Trung" else null,
+            if (j.has("word_count") && !j.isNull("word_count")) "${short(j.optDouble("word_count"))} chữ gốc" else null,
             num("reads")?.let { "${short(it)} lượt đọc" },
             num("favorites")?.let { "${short(it)} lưu" },
             num("recommends")?.let { "${short(it)} đề cử" },

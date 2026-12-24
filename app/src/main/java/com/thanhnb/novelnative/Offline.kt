@@ -274,7 +274,7 @@ fun OfflineCard(n: Novel) {
     val have = load("offcount", n.id, Offline.version) { if (Offline.has(n.id)) Offline.count(n.id) else null }.res?.getOrNull()
     val prog = Offline.running[n.id]
     var confirm by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().bounceClick { if (prog == null) Offline.start(n.id) }) {
+    Column(Modifier.fillMaxWidth().bounceClick { if (prog == null && (have != null || n.chaptersTranslated > 0)) Offline.start(n.id) }) {
         Row(Modifier.padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(cs.primary.copy(.12f)), Alignment.Center) {
                 Icon(if (have != null) Icons.Rounded.DownloadDone else Icons.Rounded.Download, null, Modifier.size(20.dp), cs.primary)
@@ -285,6 +285,7 @@ fun OfflineCard(n: Novel) {
                     when {
                         prog != null -> if (prog.second == 0) "Đang kiểm tra…" else "Đang tải ${prog.first}/${prog.second} chương…"
                         have != null -> "Đã tải $have chương · chạm để cập nhật"
+                        n.chaptersTranslated == 0 -> "Chưa có chương nào dịch xong để tải"
                         else -> "Tải ${n.chaptersTranslated} chương đã dịch về máy"
                     },
                     style = MaterialTheme.typography.labelMedium,

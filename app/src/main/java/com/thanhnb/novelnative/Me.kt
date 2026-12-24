@@ -1,5 +1,8 @@
 package com.thanhnb.novelnative
 
+import android.app.Activity
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.spring
@@ -478,6 +481,14 @@ fun LoginScreen() {
     val scope = rememberCoroutineScope()
     val cs = MaterialTheme.colorScheme
     val a = accents.getOrElse(Prefs.accent) { accents[0] }
+    // đầu trang luôn đậm → icon thanh trạng thái màu sáng; rời trang thì trả lại theo theme
+    val view = LocalView.current
+    val appLight = cs.background.luminance() > .5f
+    DisposableEffect(appLight) {
+        val ctl = WindowCompat.getInsetsController((view.context as Activity).window, view)
+        ctl.isAppearanceLightStatusBars = false
+        onDispose { ctl.isAppearanceLightStatusBars = appLight }
+    }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding()) {
         // đầu trang dải son đậm như bản Flutter
         Column(
