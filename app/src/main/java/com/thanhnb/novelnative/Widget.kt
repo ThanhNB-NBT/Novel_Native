@@ -9,6 +9,13 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.BitmapShader
+import android.graphics.Canvas
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Shader
+import android.os.Bundle
+import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
 import okhttp3.OkHttpClient
@@ -81,46 +88,98 @@ object ContinueWidget {
                 val ids = mgr.getAppWidgetIds(ComponentName(c, ContinueWidgetProvider::class.java))
                 if (ids.isEmpty()) return@runCatching
                 val sp = c.getSharedPreferences(PREF, Context.MODE_PRIVATE)
-                val bmp = sp.getString("cover", null)?.let { coverBitmap(c, it) }
-                val rv = build(c, sp, bmp)
-                ids.forEach { mgr.updateAppWidget(it, rv) }
+                val bmp = sp.getString("cover", null)?.let { coverBitmap(c, it) }?.let(::frame)
+                val fs = c.resources.configuration.fontScale // chữ phóng to thì coi như ô nhỏ lại
+                ids.forEach { id ->
+                    val o = mgr.getAppWidgetOptions(id)
+                    fun at(w: String, h: String) = build(c, sp, bmp, o.getInt(w) / fs, o.getInt(h) / fs)
+                    // máy dọc: rộng = MIN, cao = MAX; máy ngang thì ngược lại
+                    mgr.updateAppWidget(id, RemoteViews(
+                        at(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT),
+                        at(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT),
+                    ))
+                }
             }
         }
     }
 
-    private fun build(c: Context, sp: SharedPreferences, cover: Bitmap?): RemoteViews {
-        val rv = RemoteViews(c.packageName, R.layout.widget_continue)
+    /** Bố cục theo cỡ ô (dp). */
+    internal enum class Look(val layout: Int) {
+        Row(R.layout.widget_row), // một hàng: 2x1 … 5x1
+        Wide(R.layout.widget_wide), // 4x2: bìa cao hết ô, chữ bên phải
+        Tall(R.layout.widget_tall), // 2x2, 2x3, 4x4: bìa trên, chữ dưới
+        Large(R.layout.widget_large), // 4x3: bìa + tên, tiến độ và nút trải ngang bên dưới
+    }
+
+    internal fun look(w: Float, h: Float) = when {
+        w <= 0 || h <= 0 -> Look.Wide // launcher không báo cỡ
+        h < 110 -> Look.Row
+        w < 220 || h > w -> Look.Tall
+        h < 250 -> Look.Wide
+        else -> Look.Large
+    }
+
+    internal fun build(c: Context, sp: SharedPreferences, cover: Bitmap?, w: Float, h: Float): RemoteViews {
+        val look = look(w, h)
+        val rv = RemoteViews(c.packageName, look.layout)
         val id = sp.getInt("novel", 0)
         val open = Intent(c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        fun show(v: Int, on: Boolean) = rv.setViewVisibility(v, if (on) View.VISIBLE else View.GONE)
+        // ô rộng rãi mới có nút; có nút rồi thì nhãn cùng chữ là thừa
+        val btn = id > 0 && when (look) { Look.Row -> false; Look.Wide -> h >= 190; Look.Tall -> w >= 220; Look.Large -> true }
+        show(R.id.w_btn, btn)
+        show(R.id.w_label, id > 0 && !btn && h >= 130)
+        when (look) {
+            Look.Wide -> if (h >= 160) { rv.setInt(R.id.w_title, "setMaxLines", if (h >= 205) 4 else 3); if (w >= 300) rv.setTextViewTextSize(R.id.w_title, TypedValue.COMPLEX_UNIT_SP, 19f) }
+            Look.Tall -> { if (h >= 200) rv.setInt(R.id.w_title, "setMaxLines", 2); if (w >= 220) rv.setTextViewTextSize(R.id.w_title, TypedValue.COMPLEX_UNIT_SP, 20f) }
+            Look.Row -> {
+                val room = w - h * .75f >= 100 // ô gần vuông: bìa 3:4 sẽ lấn hết chỗ của chữ
+                show(R.id.w_cover, room)
+                if (h >= 86) rv.setInt(R.id.w_title, "setMaxLines", 2)
+            }
+            Look.Large -> {}
+        }
         if (id <= 0) { // chưa có snapshot / chưa đăng nhập: chỉ mời mở app
-            rv.setViewVisibility(R.id.w_cover, View.GONE)
-            rv.setViewVisibility(R.id.w_sub, View.GONE)
-            rv.setViewVisibility(R.id.w_bar, View.GONE)
             rv.setTextViewText(R.id.w_title, c.getString(R.string.widget_continue_empty))
+            rv.setInt(R.id.w_title, "setMaxLines", ((h - 16) / 21).toInt().coerceIn(1, 3))
         } else {
             val idx = sp.getInt("chapter", 0)
             val total = sp.getInt("total", 0)
             val pct = if (total > 0) (idx * 100 / total).coerceIn(0, 100) else 0
             open.putExtra(Notify.EXTRA_NOVEL, id).putExtra(EXTRA_INDEX, idx).putExtra(EXTRA_TITLE, sp.getString("title", ""))
-            rv.setViewVisibility(R.id.w_cover, View.VISIBLE)
-            rv.setViewVisibility(R.id.w_sub, View.VISIBLE)
             rv.setTextViewText(R.id.w_title, sp.getString("title", ""))
-            rv.setTextViewText(R.id.w_sub, if (total > 0) "Chương $idx/$total · $pct%" else "Chương $idx")
-            rv.setViewVisibility(R.id.w_bar, if (total > 0) View.VISIBLE else View.GONE)
-            rv.setProgressBar(R.id.w_bar, 100, pct, false)
-            rv.setImageViewBitmap(R.id.w_cover, cover) // null = lộ nền màu của drawable
+            show(R.id.w_progress, h <= 0 || h >= 54) // thấp hơn nữa chỉ vừa tên truyện
+            rv.setTextViewText(R.id.w_sub, if (total > 0 && w >= (if (look == Look.Row || look == Look.Wide) 300 else 220)) "Chương $idx/$total" else "Chương $idx")
+            rv.setTextViewText(R.id.w_pct, "$pct%")
+            show(R.id.w_pct, total > 0)
+            show(R.id.w_bar, total > 0 && (h <= 0 || h >= 68)) // hàng quá thấp: còn chỗ cho tên và phần trăm thôi
+            rv.setProgressBar(R.id.w_bar, 100, pct.coerceAtLeast(2), false) // truyện dài đọc mấy chương đầu vẫn thấy vạch
+            if (cover != null) rv.setImageViewBitmap(R.id.w_cover, cover)
         }
         rv.setOnClickPendingIntent(
-            R.id.w_root,
+            android.R.id.background,
             PendingIntent.getActivity(c, 0, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE),
         )
         return rv
     }
 
-    // bìa ~200px lưu cacheDir, tên theo hash URL: đổi bìa thì tải lại, cùng bìa thì dùng file; lỗi → null (nền màu)
+    /** Cắt bìa về 3:4 và bo góc ngay trong ảnh: RemoteViews không bo được ImageView trước Android 12. */
+    private fun frame(b: Bitmap): Bitmap {
+        val w = minOf(b.width, b.height * 3 / 4)
+        val h = w * 4 / 3
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        paint.shader = BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
+            setLocalMatrix(Matrix().apply { setTranslate(-(b.width - w) / 2f, -(b.height - h) / 2f) })
+        }
+        Canvas(out).drawRoundRect(0f, 0f, w.toFloat(), h.toFloat(), w * .08f, w * .08f, paint)
+        return out
+    }
+
+    // bìa ~400px lưu cacheDir, tên theo hash URL: đổi bìa thì tải lại, cùng bìa thì dùng file; lỗi → null (nền màu)
     private fun coverBitmap(c: Context, url: String): Bitmap? = runCatching {
         val dir = File(c.cacheDir, "widget").apply { mkdirs() }
-        val f = File(dir, "c${url.hashCode()}.jpg")
+        val f = File(dir, "b${url.hashCode()}.jpg")
         if (!f.exists()) {
             val bytes = http.newCall(Request.Builder().url(url).build()).execute().use { r ->
                 if (!r.isSuccessful) return@runCatching null
@@ -129,9 +188,9 @@ object ContinueWidget {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
             if (bounds.outWidth <= 0) return@runCatching null
-            val opt = BitmapFactory.Options().apply { inSampleSize = (bounds.outWidth / 200).coerceAtLeast(1) }
+            val opt = BitmapFactory.Options().apply { inSampleSize = (bounds.outWidth / 400).coerceAtLeast(1) }
             val raw = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opt) ?: return@runCatching null
-            val small = if (raw.width > 200) Bitmap.createScaledBitmap(raw, 200, raw.height * 200 / raw.width, true) else raw
+            val small = if (raw.width > 400) Bitmap.createScaledBitmap(raw, 400, raw.height * 400 / raw.width, true) else raw
             dir.listFiles()?.forEach { it.delete() } // chỉ giữ bìa hiện tại
             f.outputStream().use { small.compress(Bitmap.CompressFormat.JPEG, 85, it) }
         }
@@ -142,5 +201,9 @@ object ContinueWidget {
 class ContinueWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
         ContinueWidget.refresh(context)
+    }
+
+    override fun onAppWidgetOptionsChanged(context: Context, appWidgetManager: AppWidgetManager, appWidgetId: Int, newOptions: Bundle) {
+        ContinueWidget.refresh(context) // kéo đổi cỡ → chọn lại bố cục
     }
 }

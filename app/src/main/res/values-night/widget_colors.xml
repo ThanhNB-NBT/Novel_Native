@@ -3,6 +3,7 @@
     <color name="widget_bg">#1C1814</color>
     <color name="widget_text">#EDE3CF</color>
     <color name="widget_sub">#A39381</color>
-    <color name="widget_accent">#D0503F</color>
-    <color name="widget_track">#2E2720</color>
+    <color name="widget_accent">#E39A74</color>
+    <color name="widget_track">#3D342B</color>
+    <color name="widget_on_accent">#2A140B</color>
 </resources>
