@@ -214,18 +214,20 @@ val ColorScheme.card get() = surfaceContainerLow
 /** Màu sheet, hộp thoại, menu — nổi hơn thẻ một bậc ở nền tối. */
 val ColorScheme.raised get() = surfaceContainerHigh
 
-/** Cặp (màu nhấn, màu nền) dựng sẵn theo phong cách hệ điều hành: tên, chỉ số trong [accents], chỉ số trong [papers]. */
+/** Cặp (màu nhấn, màu nền) phối sẵn: tên, chỉ số trong [accents], chỉ số trong [papers]. Đầu bảng là các cặp cùng tông của app, sau đó là phong cách hệ điều hành. */
 val presets = listOf(
+    Triple("Gác Truyện", 0, 0), Triple("Trúc ngọc", 1, 3), Triple("Chàm sương", 2, 5), Triple("Đào phấn", 5, 4), Triple("Tử đằng", 4, 6), Triple("Mực tàu", 9, 7),
     Triple("ColorOS", 10, 8), Triple("iOS", 11, 9), Triple("Material You", 13, 10), Triple("Google", 14, 10), Triple("HyperOS", 15, 8),
 )
 
-/** Nhóm thẻ "Màu nổi bật" hiện trong bảng màu: tên nhóm → tên các bộ trong [accents]. */
+/** Nhóm màu nhấn trong bảng màu: tên nhóm → tên các bộ trong [accents]. Mỗi màu nằm đúng một nhóm (PaletteGroupsTest). */
 val accentGroups = listOf(
-    "ColorOS" to listOf("Duyên hải", "Sơn cước", "Thịnh hành"),
+    "Gác Truyện" to listOf("Son", "Ngọc", "Chàm", "Hoàng", "Tử", "Đào", "Lam", "Cam", "Lục", "Mực"),
+    "ColorOS · HyperOS" to listOf("ColorOS", "Duyên hải", "Sơn cước", "Thịnh hành", "HyperOS"),
     "iOS" to listOf("iOS", "iOS Chàm", "iOS Hồng", "iOS Lục", "iOS Cam", "iOS Ngọc"),
     "Windows" to listOf("Windows", "Windows Lục", "Windows Ngọc", "Windows Tím"),
     "macOS" to listOf("macOS Tím", "macOS Hồng", "macOS Lục", "macOS Cam", "macOS Than"),
-    "Google · Material" to listOf("Google", "Material", "Material Lục", "Material Lam"),
+    "Google" to listOf("Google", "Material", "Material Lục", "Material Lam"),
 )
 
 /** Màu ngữ nghĩa viết cứng (ngũ hành, cát/hung, cảnh báo…) khi dùng làm chữ trên nền theme: giữ sắc, chỉnh độ sáng cho đạt 4.5:1 trên cả nền lẫn thẻ. */

@@ -250,7 +250,7 @@ private fun Tile(label: String, icon: ImageVector, on: Boolean, modifier: Modifi
 }
 
 @Composable
-private fun SheetLabel(text: String, hint: String? = null, end: @Composable () -> Unit = {}) =
+internal fun SheetLabel(text: String, hint: String? = null, end: @Composable () -> Unit = {}) =
     Row(Modifier.padding(start = 2.dp, top = 16.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(text.uppercase(), style = MaterialTheme.typography.labelSmall, letterSpacing = 1.2.sp, color = MaterialTheme.colorScheme.primary)
         hint?.let { Text(it, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Medium, maxLines = 1) }

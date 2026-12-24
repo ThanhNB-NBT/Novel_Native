@@ -42,13 +42,23 @@ import android.view.Display
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.RequiresApi
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -405,12 +415,18 @@ internal fun MonitorPermsCard(tick: Int) {
     val missing = list.filterIndexed { i, _ -> !granted[i] }
     if (missing.isEmpty() && usage) return
     val cs = MaterialTheme.colorScheme
+    // mặc định thu một dòng để số đo nằm ngay màn đầu
+    var open by rememberSaveable { mutableStateOf(false) }
     PaperCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+        Column {
+            Row(Modifier.fillMaxWidth().clickable { open = !open }.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Cấp quyền để đo đủ", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = cs.primary)
-                if (missing.size > 1) TextButton({ launcher.launch(missing.flatMap { it.perms }.toTypedArray()) }) { Text("Cấp tất cả") }
+                Text("còn ${missing.size + if (usage) 0 else 1} mục", fontSize = 12.sp, color = cs.onSurfaceVariant)
+                Icon(if (open) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, if (open) "Thu gọn" else "Mở rộng", Modifier.padding(start = 4.dp), tint = cs.onSurfaceVariant)
             }
+            if (!open) return@Column
+            Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp)) {
+            if (missing.size > 1) FilledTonalButton({ launcher.launch(missing.flatMap { it.perms }.toTypedArray()) }, Modifier.fillMaxWidth()) { Text("Cấp tất cả") }
             val rows = list.mapIndexed { i, p -> Triple(p, granted[i]) { launcher.launch(p.perms.toTypedArray()) } } +
                 Triple(Perm("Truy cập dữ liệu sử dụng", "Thời gian dùng màn hình, số lần mở khoá, app dùng nhiều, dữ liệu mạng hôm nay", emptyList()), usage) {
                     val i = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, Uri.parse("package:${ctx.packageName}"))
@@ -426,6 +442,7 @@ internal fun MonitorPermsCard(tick: Int) {
                     if (granted) StatusPill("Đã cấp", Color(0xFF2E9E6B), Modifier.padding(start = 8.dp))
                     else TextButton({ ask() }) { Text("Cấp") }
                 }
+            }
             }
         }
     }

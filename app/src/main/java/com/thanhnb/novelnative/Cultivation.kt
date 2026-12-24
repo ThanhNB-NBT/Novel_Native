@@ -20,6 +20,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Air
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -241,6 +243,7 @@ fun CultivationScreen(tab: Boolean = false) {
     var sheet by remember { mutableStateOf<String?>(null) }
     var fx by remember { mutableStateOf<Pair<String, JSONObject>?>(null) }
     var speed by remember { mutableStateOf(false) }
+    var flipped by remember { mutableStateOf(emptySet<Int>()) } // các phẩm trong túi bị đổi khỏi trạng thái mở/đóng mặc định
     var adminEdit by remember { mutableStateOf(false) }
     val admin = load("admin", Session.user?.id) { Api.isAdmin() }.res?.getOrNull() == true
 
@@ -295,9 +298,11 @@ fun CultivationScreen(tab: Boolean = false) {
             PullToRefreshBox(false, ::refresh) {
                 val gap = Modifier.padding(bottom = 12.dp)
                 // mỗi phẩm một nhóm: dòng tiêu đề (first = phẩm, second = cả nhóm) rồi các hàng 5 ô (first = 0); third = key ổn định
-                val rows = remember(bag) {
+                // túi trăm món: chỉ mở sẵn phẩm cao nhất, phẩm khác chạm tiêu đề để mở
+                val rows = remember(bag, flipped) {
+                    val top = bag.firstOrNull()?.getJSONObject("cult_items")?.optInt("grade")
                     bag.groupBy { it.getJSONObject("cult_items").optInt("grade") }
-                        .flatMap { (g, l) -> listOf(Triple(g, l, "g$g")) + l.chunked(5).mapIndexed { k, c -> Triple(0, c, "r$g-$k") } }
+                        .flatMap { (g, l) -> listOf(Triple(g, l, "g$g")) + (if ((g == top) != (g in flipped)) l else emptyList()).chunked(5).mapIndexed { k, c -> Triple(0, c, "r$g-$k") } }
                 }
                 val bagMsg = if (inv.res?.isFailure == true) "Không tải được túi đồ — kéo xuống để thử lại." else if (bag.isEmpty()) "Chưa có vật phẩm — đọc truyện để nhận cơ duyên." else null
                 LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = if (tab) DockSpace else 32.dp)) {
@@ -348,10 +353,16 @@ fun CultivationScreen(tab: Boolean = false) {
                     // tải túi lỗi thì nói rõ, đừng hiện "0 món" như thể mất hết đồ
                     if (bagMsg != null) item { Box(pad.band(false, true).padding(bottom = 12.dp)) { Empty(bagMsg) } }
                     itemsIndexed(rows, key = { _, r -> r.third }, contentType = { _, r -> if (r.first > 0) 0 else 1 }) { i, (g, row) ->
-                        if (g > 0) Row(pad.fillMaxWidth().band(false, false).padding(start = 18.dp, end = 16.dp, top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (g > 0) Row(
+                            pad.fillMaxWidth().band(false, i == rows.lastIndex).clickable { flipped = if (g in flipped) flipped - g else flipped + g }
+                                .heightIn(min = 48.dp).padding(start = 18.dp, end = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            val open = rows.getOrNull(i + 1)?.first == 0
                             Box(Modifier.size(8.dp).background(gradeColor(g), CircleShape))
                             Text("${GradeNames.getOrElse(g - 1) { "?" }} phẩm", Modifier.padding(start = 8.dp).weight(1f), style = MaterialTheme.typography.labelLarge, color = cs.legible(gradeColor(g)))
                             Text("${row.sumOf { it.optInt("qty", 1) }}", style = monoStyle(11, cs.onSurfaceVariant))
+                            Icon(if (open) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, if (open) "Thu gọn" else "Mở rộng", Modifier.padding(start = 4.dp), tint = cs.onSurfaceVariant)
                         } else Row(
                             pad.fillMaxWidth().band(false, i == rows.lastIndex).padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = if (i == rows.lastIndex) 16.dp else 4.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -742,7 +753,7 @@ private fun RealmBadges(s: JSONObject, realmCol: Color) {
     val variant = s.strOrNull("variant")
     var fxPick by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 2.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-        variant?.let { VariantFx[it] }?.let { Text(it, fontSize = 12.sp, color = cs.onSurfaceVariant, textAlign = TextAlign.Center) }
+        variant?.let { VariantFx[it] }?.let { Box(Modifier.weight(1f, fill = false)) { Pill { Text(it, fontSize = 12.sp, textAlign = TextAlign.Center) } } }
         IconButton({ fxPick = true }, Modifier.size(36.dp)) {
             Icon(Icons.Rounded.Palette, "Chỉnh màu dị tượng và trận pháp", Modifier.size(18.dp), tint = Prefs.auraColor.fxColor() ?: Prefs.formColor.fxColor() ?: variant?.let { VariantColor[it] } ?: cs.primary)
         }

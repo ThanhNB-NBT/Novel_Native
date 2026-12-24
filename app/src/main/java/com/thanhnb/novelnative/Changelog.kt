@@ -45,7 +45,7 @@ private fun parse(json: String): List<Note> {
     }
 }
 
-/** Mục "Có gì mới": ghi chú của các release GitHub; mất mạng thì hiện bản lưu lần trước. */
+/** Mục "Cập nhật": tìm bản mới + ghi chú của các release GitHub; mất mạng thì hiện bản lưu lần trước. */
 @Composable
 fun ChangelogScreen() {
     var notes by remember { mutableStateOf(runCatching { Prefs.sp.getString(CACHE, null)?.let(::parse) }.getOrNull()) }
@@ -56,15 +56,14 @@ fun ChangelogScreen() {
             Prefs.sp.edit().putString(CACHE, it).apply()
         }.onFailure { failed = true }
     }
-    BlurHeaderPage({ PageHeader("Các bản phát hành gần nhất", "Có gì mới", "新", back = true) }) { top ->
+    BlurHeaderPage({ PageHeader("Các bản phát hành gần nhất", "Cập nhật", "新", back = true) }) { top ->
         val list = notes
         when {
             list == null && !failed -> CenterSpinner()
-            list.isNullOrEmpty() -> Box(Modifier.fillMaxSize().padding(32.dp), Alignment.Center) {
-                Text(if (failed) "Không tải được, thử lại khi có mạng" else "Chưa có bản phát hành nào", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
             else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, top + 4.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(list) { NoteCard(it) }
+                item { PaperCard { UpdateTile() } }
+                if (list.isNullOrEmpty()) item { Empty(if (failed) "Không tải được, thử lại khi có mạng" else "Chưa có bản phát hành nào") }
+                else items(list) { NoteCard(it) }
             }
         }
     }

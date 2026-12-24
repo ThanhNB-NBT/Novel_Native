@@ -274,8 +274,9 @@ private fun isNight() = LocalTime.now().hour.let { it >= 23 || it < 5 }
 
 private fun animationsOff(ctx: Context) = Settings.Global.getFloat(ctx.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
 
-/** Đặt bong bóng cạnh linh vật (phải, không đủ chỗ thì trái, rồi dưới) và kẹp trong màn hình. */
-private class BubblePos(val gap: Int, val margin: Int) : PopupPositionProvider {
+/** Đặt bong bóng cạnh linh vật (phải, không đủ chỗ thì trái, rồi dưới) và kẹp trong màn hình. [reserve] = bề rộng cụm nút ở mép phải:
+ *  không đè lên nút; thà tạm che tiêu đề bên trái (không bấm được) còn hơn rơi xuống che thẻ "Tiếp tục đọc". */
+private class BubblePos(val gap: Int, val margin: Int, val reserve: Int) : PopupPositionProvider {
     override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
         val w = popupContentSize.width
         val h = popupContentSize.height
@@ -284,7 +285,7 @@ private class BubblePos(val gap: Int, val margin: Int) : PopupPositionProvider {
         val x: Int
         var y = anchorBounds.center.y - h / 2
         when {
-            right + w <= windowSize.width - margin -> x = right
+            right + w <= windowSize.width - reserve - margin -> x = right
             left >= margin -> x = left
             else -> { x = (anchorBounds.center.x - w / 2).coerceIn(margin, max(margin, windowSize.width - w - margin)); y = anchorBounds.bottom + gap }
         }
@@ -304,18 +305,18 @@ private fun letTouchesThrough(v: View): Boolean {
 }
 
 @Composable
-private fun BoxScope.SpeechBubble(text: String, level: () -> Float) {
+private fun BoxScope.SpeechBubble(text: String, reserve: Int, level: () -> Float) {
     val density = LocalDensity.current
     // bề rộng theo chỗ trống bên cạnh linh vật, để bong bóng đứng cạnh chứ không rơi xuống đè nội dung; hẹp quá mới cho xuống dưới
     val screen = LocalView.current
     var side by remember { mutableIntStateOf(0) }
     Box(Modifier.matchParentSize().onPlaced {
         val x = it.positionInWindow().x.toInt()
-        side = max(x, screen.rootView.width - x - it.size.width)
+        side = max(x, screen.rootView.width - reserve - x - it.size.width)
     })
     if (side == 0) return
     val maxW = with(density) { (side.toDp() - 14.dp).let { if (it < 110.dp) 220.dp else it.coerceAtMost(220.dp) } } // 14 = khe 6 + lề 8
-    val pos = remember(density) { with(density) { BubblePos(6.dp.roundToPx(), 8.dp.roundToPx()) } }
+    val pos = remember(density, reserve) { with(density) { BubblePos(6.dp.roundToPx(), 8.dp.roundToPx(), reserve) } }
     Popup(popupPositionProvider = pos, properties = PopupProperties(focusable = false)) {
         val view = LocalView.current
         // cửa sổ có thể chưa gắn xong ở lần dựng đầu → thử lại vài nhịp
@@ -347,6 +348,7 @@ private fun BoxScope.SpeechBubble(text: String, level: () -> Float) {
 fun Orb(
     mood: OrbMood = OrbMood.Idle,
     modifier: Modifier = Modifier.size(32.dp),
+    bubbleReserve: Int = 0, // px ở mép phải màn hình mà bong bóng thoại không được đè (cụm nút của đầu trang)
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -718,7 +720,7 @@ fun Orb(
                 drawPath(sparkle(cx + cos(a) * d, cy + sin(a) * d * .9f, r * .2f * sin(PI.toFloat() * bu), scratch), (if (i % 2 == 0) Color(0xFFFFD54F) else Color.White).copy(alpha = 1f - bu * bu))
             }
         }
-        if (bubbleA > .01f) SpeechBubble(bubbleText) { bubbleA }
+        if (bubbleA > .01f) SpeechBubble(bubbleText, bubbleReserve) { bubbleA }
     }
 }
 

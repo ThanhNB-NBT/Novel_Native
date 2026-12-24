@@ -240,7 +240,7 @@ fun OfflineScreen() {
     BlurHeaderPage({ PageHeader("Đọc không cần mạng", "Bản offline", "存", back = true) }) { top ->
         Loaded(l) { list ->
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = top, bottom = 24.dp)) {
-                if (list.isEmpty()) return@LazyColumn item { Empty("Chưa tải truyện nào về máy.\nMở một truyện → Đọc offline.") }
+                if (list.isEmpty()) return@LazyColumn item { Empty("Chưa tải truyện nào về máy.\nMở một truyện → Đọc offline.", "Chọn trong Tủ truyện", Nav::shelf) }
                 item {
                     Column(Modifier.fillMaxWidth()) {
                         Row(Modifier.padding(20.dp, 8.dp), verticalAlignment = Alignment.CenterVertically) {

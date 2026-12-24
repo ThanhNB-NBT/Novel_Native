@@ -129,6 +129,7 @@ object Nav {
     fun push(s: Screen) { stack = stack + s }
     fun pop() { if (stack.size > 1) stack = stack.dropLast(1) }
     fun replace(s: Screen) { stack = stack.dropLast(1) + s }
+    fun shelf() { tab = 0; stack = stack.take(1) } // về Tủ truyện
 }
 
 class Loader<T>(val res: Result<T>?, val reload: () -> Unit)
@@ -236,6 +237,7 @@ fun Bar(title: String, actions: @Composable RowScope.() -> Unit = {}) = TopAppBa
 fun PageHeader(eyebrow: String, title: String, seal: String, back: Boolean = false, plain: Boolean = false, actions: @Composable RowScope.() -> Unit = {}) {
     val cs = MaterialTheme.colorScheme
     val dark = cs.background.luminance() < .5f
+    var actionsW by remember { mutableIntStateOf(0) }
     // tab chính: nền chuyển sắc theo màu nhấn + chữ Hán chìm bên phải; trang con giữ gọn một dòng
     Box(
         Modifier.fillMaxWidth().clipToBounds()
@@ -268,10 +270,13 @@ fun PageHeader(eyebrow: String, title: String, seal: String, back: Boolean = fal
                             fontSize = if (back) 22.sp else 34.sp, letterSpacing = if (back) (-0.4).sp else (-0.9).sp,
                         ),
                     )
-                    Orb(modifier = Modifier.padding(start = 6.dp).size(if (back) 34.dp else 46.dp))
+                    Orb(modifier = Modifier.padding(start = 6.dp).size(if (back) 34.dp else 46.dp), bubbleReserve = actionsW)
                 }
             }
-            if (back) actions() else Row(Modifier.clip(CircleShape).background(cs.surface.copy(.85f)), verticalAlignment = Alignment.CenterVertically, content = actions)
+            Row(
+                Modifier.onSizeChanged { actionsW = it.width }.then(if (back) Modifier else Modifier.clip(CircleShape).background(cs.surface.copy(.85f))),
+                verticalAlignment = Alignment.CenterVertically, content = actions,
+            )
         }
     }
 }
@@ -537,8 +542,11 @@ fun NeedLogin(why: String, icon: ImageVector = Icons.AutoMirrored.Rounded.MenuBo
 }
 
 @Composable
-fun Empty(text: String) = Box(Modifier.fillMaxWidth().padding(32.dp), Alignment.Center) {
+fun Empty(text: String, action: String? = null, onAction: () -> Unit = {}) = Column(
+    Modifier.fillMaxWidth().padding(32.dp), Arrangement.spacedBy(16.dp), Alignment.CenterHorizontally,
+) {
     Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
+    if (action != null) FilledTonalButton(onAction) { Text(action) }
 }
 
 /** Vệt sáng chạy ngang cho khung xương lúc tải; tối giản, không thêm thư viện. */

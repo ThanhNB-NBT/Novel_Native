@@ -17,6 +17,12 @@ class ParseTest {
         assertEquals(listOf("• Sửa nhảy chương sớm", "• Detail cuộn được", "Ghi chú"), releaseLines(body))
     }
 
+    @Test fun sourceDateReadsVietnamese() {
+        assertEquals("05/09/2026", Api.ngayViet("2026-09-05"))
+        assertEquals("05/09/2026", Api.ngayViet("2026-09-05T10:00:00+00:00"))
+        assertEquals("hôm qua", Api.ngayViet("hôm qua"))
+    }
+
     @Test fun friendlyErrors() {
         assertEquals("Không kết nối được máy chủ — kiểm tra mạng", friendly(java.net.SocketTimeoutException()))
         assertEquals("Lỗi không rõ", friendly(null))

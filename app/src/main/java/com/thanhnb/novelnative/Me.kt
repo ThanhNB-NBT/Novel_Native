@@ -54,6 +54,9 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -247,8 +250,8 @@ fun AccountTab() {
                 {
                     Row(Modifier.fillMaxWidth().clickable { colorSheet = true }.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("Bảng màu", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                        Box(Modifier.size(18.dp).background(accents.getOrElse(Prefs.accent) { accents[0] }.accent, CircleShape))
-                        Box(Modifier.padding(start = 6.dp).size(18.dp).background(papers.getOrElse(Prefs.paper) { papers[0] }.bg, CircleShape).border(1.dp, cs.outline, CircleShape))
+                        Box(Modifier.size(18.dp).background(cs.primary, CircleShape))
+                        Box(Modifier.padding(start = 6.dp).size(18.dp).background(cs.background, CircleShape).border(1.dp, cs.outline, CircleShape))
                         Text(
                             presets.firstOrNull { it.second == Prefs.accent && it.third == Prefs.paper }?.first ?: "Tuỳ chỉnh",
                             Modifier.padding(start = 10.dp), color = cs.onSurfaceVariant, fontSize = 13.sp,
@@ -277,9 +280,8 @@ fun AccountTab() {
             SettingGroup(
                 { SettingTile(Icons.Rounded.Bookmarks, "Trích dẫn và ghi chú", "Các đoạn bạn đã lưu khi đọc", { Nav.push(Screen.NotesList) }) },
                 { SettingTile(Icons.Rounded.Lightbulb, "Hướng dẫn sử dụng", "Mẹo đọc, lưu và yêu cầu dịch", { Nav.push(Screen.Guide) }) },
-                { SettingTile(Icons.Rounded.NewReleases, "Có gì mới", "Ghi chú các bản phát hành gần nhất", { Nav.push(Screen.Changelog) }) },
+                { SettingTile(Icons.Rounded.NewReleases, "Cập nhật", "Đang dùng ${BuildConfig.VERSION_NAME} · tìm bản mới, xem có gì mới", { Nav.push(Screen.Changelog) }) },
                 { SettingTile(Icons.Rounded.Speed, "Theo dõi máy", "CPU, RAM, pin, mạng, GPS, cảm biến, thời gian dùng", { Nav.push(Screen.Monitor) }) },
-                { UpdateTile() },
             )
             Text(
                 "Gác Truyện native · ${BuildConfig.VERSION_NAME}", Modifier.fillMaxWidth().padding(top = 20.dp, bottom = DockSpace),
@@ -325,61 +327,117 @@ private fun PrefRow(label: String, control: @Composable () -> Unit) =
         control()
     }
 
-/** Bảng chọn màu đầy đủ: bộ màu hệ điều hành ở trên, màu nhấn và màu nền lẻ ở dưới. */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+/** Bảng màu: khung xem trước ghim trên đầu, dưới là phối sẵn → màu nhấn (lọc theo nhóm) → màu nền → biểu tượng app. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ColorSheet(dismiss: () -> Unit) {
     val cs = MaterialTheme.colorScheme
-    ModalBottomSheet(dismiss) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            IconPicker()
-            accentGroups.forEach { (group, names) ->
-                Text(group, style = MaterialTheme.typography.titleMedium)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    names.forEach { name ->
-                        val i = accents.indexOfFirst { it.name == name }
-                        if (i < 0) return@forEach
-                        val a = accents[i]
-                        val on = Prefs.accent == i
-                        Column(
-                            Modifier.width(104.dp).clip(RoundedCornerShape(16.dp)).background(if (on) cs.surface else cs.onSurface.copy(.04f))
-                                .border(if (on) 2.dp else 1.dp, if (on) cs.primary else cs.outlineVariant, RoundedCornerShape(16.dp))
-                                .bounceClick { Prefs.pickAccent(i) }.padding(vertical = 14.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Row(horizontalArrangement = Arrangement.spacedBy((-6).dp)) {
-                                (listOf(a.accent) + a.extra).forEach { Box(Modifier.size(20.dp).background(it, CircleShape).border(1.5.dp, cs.surface, CircleShape)) }
-                            }
-                            Text(a.name.removePrefix("$group ").removePrefix("iOS ").ifEmpty { a.name }, fontSize = 13.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
-                        }
+    val dark = cs.background.luminance() < .5f
+    ModalBottomSheet(dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = cs.raised) {
+        val side = Modifier.padding(horizontal = 20.dp) // lề từng phần: hàng vuốt ngang được chạy tới sát mép sheet
+        Column {
+            Box(side) { ThemePreview() }
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 28.dp)) {
+                Box(side) { SheetLabel("Phối sẵn") }
+                Row(Modifier.horizontalScroll(rememberScrollState()).then(side), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    presets.forEach { (name, ai, pi) -> PresetCard(name, ai, pi, dark) }
+                }
+                var group by rememberSaveable(Prefs.accent) { mutableIntStateOf(accentGroups.indexOfFirst { accents.getOrNull(Prefs.accent)?.name in it.second }.coerceAtLeast(0)) }
+                Box(side) { SheetLabel("Màu nhấn", accents.getOrNull(Prefs.accent)?.name) }
+                Row(Modifier.horizontalScroll(rememberScrollState()).then(side), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    accentGroups.forEachIndexed { i, g -> Opt(g.first, group == i) { group = i } }
+                }
+                Spacer(Modifier.height(8.dp))
+                SwatchGrid(accentGroups[group].second.map { n -> accents.indexOfFirst { it.name == n } }, Prefs.accent, { accents[it].name.substringAfter("OS ").removePrefix("Windows ") }, Prefs::pickAccent) {
+                    val c = if (dark) accents[it].dAccent else accents[it].accent
+                    Box(Modifier.fillMaxSize().background(c, CircleShape), Alignment.Center) {
+                        if (Prefs.accent == it) Icon(Icons.Rounded.Check, null, Modifier.size(20.dp), onColor(c))
                     }
                 }
-            }
-            Text("Bộ màu hệ điều hành", Modifier.padding(top = 6.dp), style = MaterialTheme.typography.titleMedium)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                presets.forEach { (name, ai, pi) ->
-                    val on = Prefs.accent == ai && Prefs.paper == pi
-                    Row(
-                        Modifier.clip(CircleShape).background(if (on) cs.primary.copy(.14f) else cs.onSurface.copy(.06f))
-                            .border(1.5.dp, if (on) cs.primary else Color.Transparent, CircleShape)
-                            .bounceClick { Prefs.pickAccent(ai); Prefs.pickPaper(pi) }.padding(start = 8.dp, end = 14.dp, top = 7.dp, bottom = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(Modifier.size(18.dp).background(accents[ai].accent, CircleShape).border(2.dp, papers[pi].bg, CircleShape))
-                        Text(name, Modifier.padding(start = 8.dp), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Box(side) { SheetLabel("Màu nền", papers.getOrNull(Prefs.paper)?.name) }
+                SwatchGrid(papers.indices.toList(), Prefs.paper, { papers[it].name }, Prefs::pickPaper) {
+                    val p = papers[it]
+                    Box(Modifier.fillMaxSize().background(if (dark) p.dBg else p.bg, CircleShape).border(1.dp, if (dark) p.dInk.copy(.3f) else p.ink.copy(.2f), CircleShape), Alignment.Center) {
+                        Text("A", color = if (dark) p.dInk else p.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                     }
                 }
-            }
-            Text("Màu nhấn", Modifier.padding(top = 6.dp), style = MaterialTheme.typography.titleMedium)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                accents.forEachIndexed { i, a -> Dot(a.accent, Prefs.accent == i, cs.primary) { Prefs.pickAccent(i) } }
-            }
-            Text("Màu nền", Modifier.padding(top = 6.dp), style = MaterialTheme.typography.titleMedium)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                papers.forEachIndexed { i, p -> Dot(p.bg, Prefs.paper == i, cs.primary, ring = p.ink.copy(.25f)) { Prefs.pickPaper(i) } }
+                Box(side) { SheetLabel("Biểu tượng app") }
+                IconPicker()
             }
         }
     }
+}
+
+/** Một góc app thu nhỏ vẽ bằng theme đang dùng: đủ nền, thẻ, chữ, nút, triện và ba màu trạng thái để thấy ngay kết quả khi đổi màu. */
+@Composable
+private fun ThemePreview() {
+    val cs = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(18.dp)
+    Column(Modifier.fillMaxWidth().clip(shape).background(cs.background).border(1.dp, cs.outlineVariant, shape).padding(12.dp).clearAndSetSemantics {}) {
+        Row(Modifier.fillMaxWidth().background(cs.card, RoundedCornerShape(14.dp)).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Seal("閣", 34.dp)
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Text("Gác Truyện", style = MaterialTheme.typography.titleLarge, maxLines = 1)
+                Text("Chương 128 · 64%", style = MaterialTheme.typography.bodySmall, maxLines = 1)
+            }
+            Text("Đọc tiếp", Modifier.background(cs.primary, CircleShape).padding(horizontal = 14.dp, vertical = 8.dp), color = cs.onPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        }
+        Row(Modifier.padding(start = 4.dp, top = 10.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            listOf("Đã dịch" to cs.tertiary, "Đang dịch" to cs.secondary, "Lỗi" to cs.error).forEach { (label, c) ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(8.dp).background(c, CircleShape))
+                    Text(label, Modifier.padding(start = 6.dp), style = MaterialTheme.typography.labelMedium)
+                }
+            }
+        }
+    }
+}
+
+/** Thẻ phối sẵn: trang sách thu nhỏ dựng bằng [schemeFor] nên đúng màu thật ở cả sáng lẫn tối. */
+@Composable
+private fun PresetCard(name: String, ai: Int, pi: Int, dark: Boolean) {
+    val cs = MaterialTheme.colorScheme
+    val on = Prefs.accent == ai && Prefs.paper == pi
+    val s = remember(ai, pi, dark) { schemeFor(accents[ai], papers[pi], dark).first }
+    val shape = RoundedCornerShape(16.dp)
+    Column(Modifier.width(88.dp).semantics { selected = on }.bounceClick { Prefs.pickAccent(ai); Prefs.pickPaper(pi) }, horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(
+            Modifier.fillMaxWidth().height(72.dp).background(s.background, shape).border(if (on) 2.dp else 1.dp, if (on) cs.primary else cs.outlineVariant, shape).padding(10.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Box(Modifier.size(44.dp, 5.dp).background(s.onBackground, CircleShape))
+            Column(Modifier.fillMaxWidth().background(s.card, RoundedCornerShape(8.dp)).padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(Modifier.size(38.dp, 4.dp).background(s.onSurfaceVariant, CircleShape))
+                Box(Modifier.size(26.dp, 9.dp).background(s.primary, CircleShape))
+            }
+        }
+        SwatchName(name, on)
+    }
+}
+
+/** Lưới ô chọn 6 cột có tên; [ids] là chỉ số trong danh sách gốc, [fill] vẽ ruột ô. */
+@Composable
+private fun SwatchGrid(ids: List<Int>, current: Int, name: (Int) -> String, pick: (Int) -> Unit, fill: @Composable (Int) -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    ids.chunked(6).forEach { row ->
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+            row.forEach { i ->
+                val on = current == i
+                Column(Modifier.weight(1f).semantics { selected = on }.bounceClick { pick(i) }.padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(Modifier.size(46.dp).border(2.dp, if (on) cs.primary else Color.Transparent, CircleShape).padding(4.dp)) { fill(i) }
+                    SwatchName(name(i), on)
+                }
+            }
+            if (row.size < 6) Spacer(Modifier.weight(6f - row.size))
+        }
+    }
+}
+
+@Composable
+private fun SwatchName(text: String, on: Boolean) {
+    val cs = MaterialTheme.colorScheme
+    Text(text, Modifier.padding(start = 3.dp, top = 5.dp, end = 3.dp), color = if (on) cs.primary else cs.onSurfaceVariant, fontSize = 11.5.sp, lineHeight = 14.sp,
+        fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, textAlign = TextAlign.Center, maxLines = 2)
 }
 
 /** Chọn biểu tượng ngoài màn hình chính (AppIcon.kt). */
@@ -390,8 +448,7 @@ private fun IconPicker() {
     val px = with(androidx.compose.ui.platform.LocalDensity.current) { 56.dp.roundToPx() }
     val previews = remember { iconStyles.map { AppIcon.preview(ctx, it, px) } }
     var cur by remember { mutableIntStateOf(AppIcon.current(ctx)) }
-    Text("Biểu tượng app", style = MaterialTheme.typography.titleMedium)
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         iconStyles.forEachIndexed { i, s ->
             val on = cur == i
             Column(
@@ -410,12 +467,6 @@ private fun IconPicker() {
             }
         }
     }
-}
-
-/** Chấm chọn màu nhỏ; đang chọn thì có vòng viền ngoài. */
-@Composable
-private fun Dot(fill: Color, on: Boolean, sel: Color, ring: Color = Color.Transparent, onClick: () -> Unit) {
-    Box(Modifier.size(30.dp).border(2.dp, if (on) sel else Color.Transparent, CircleShape).padding(3.dp).background(fill, CircleShape).border(1.dp, ring, CircleShape).bounceClick(onClick = onClick))
 }
 
 @Composable

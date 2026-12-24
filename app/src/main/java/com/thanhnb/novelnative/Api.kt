@@ -65,7 +65,7 @@ data class Filter(
     val genre: String? = null,
     val status: String? = null,
     val sources: Set<Int> = emptySet(),
-)
+) : java.io.Serializable // rememberSaveable giữ bộ lọc khi mở truyện rồi quay lại
 
 enum class Section(val title: String) {
     Latest("Mới cập nhật"), Featured("Nổi bật"), Recommended("Đề cử"), Completed("Đã hoàn thành")
@@ -364,6 +364,9 @@ object Api {
         }
     }
 
+    /** "2026-09-05…" → "05/09/2026"; dạng khác thì giữ nguyên. */
+    internal fun ngayViet(s: String) = Regex("""^(\d{4})-(\d{2})-(\d{2}).*""").replace(s, "$3/$2/$1")
+
     /** Chỉ hiện dòng nào nguồn thật sự khai (novels.word_count + novels.source_stats, migration 099). */
     private fun facts(j: JSONObject): List<String> {
         val st = j.optJSONObject("source_stats")
@@ -374,7 +377,7 @@ object Api {
             num("favorites")?.let { "${short(it)} lưu" },
             num("recommends")?.let { "${short(it)} đề cử" },
             num("flowers")?.let { "${short(it)} hoa" },
-            st?.optString("updated_at")?.takeIf { it.isNotEmpty() }?.let { "nguồn cập nhật $it" },
+            st?.optString("updated_at")?.takeIf { it.isNotEmpty() }?.let { "cập nhật ${ngayViet(it)}" },
         )
     }
 

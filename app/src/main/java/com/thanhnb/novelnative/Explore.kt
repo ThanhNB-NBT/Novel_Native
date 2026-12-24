@@ -25,7 +25,6 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
@@ -108,7 +107,6 @@ private fun Brand() {
             Text("Gác truyện", style = MaterialTheme.typography.headlineMedium.copy(fontFamily = Jakarta, fontWeight = FontWeight.ExtraBold, fontSize = 30.sp, letterSpacing = (-0.8).sp))
         }
         IconButton({ Nav.push(Screen.Search) }) { Icon(Icons.Rounded.Search, "Tìm truyện") }
-        IconButton({ Nav.push(Screen.Search) }) { Icon(Icons.Rounded.Tune, "Lọc truyện") }
     }
 }
 
@@ -315,7 +313,9 @@ fun SearchScreen() {
     var q by rememberSaveable { mutableStateOf("") }
     var history by remember { mutableStateOf(SearchHistory.load()) }
     var reqQuery by remember { mutableStateOf<String?>(null) }
-    var f by remember { mutableStateOf(Filter()) }
+    var f by rememberSaveable { mutableStateOf(Filter()) }
+    // Quay lại lần đầu: bỏ từ khoá + bộ lọc để về lưới thể loại, lần sau mới rời màn
+    androidx.activity.compose.BackHandler(q.isNotEmpty() || f != Filter()) { q = ""; f = Filter() }
     val genres = load("genres") { Api.genres() }.res?.getOrNull().orEmpty()
     val sources = load("sources") { Api.sources() }.res?.getOrNull().orEmpty()
     var res by remember { mutableStateOf<Result<List<Novel>>?>(null) }
@@ -364,7 +364,7 @@ fun SearchScreen() {
         val r = res
         reqQuery?.let { RequestSheet(it) { reqQuery = null } }
         when {
-            q.isBlank() && f == Filter() -> SearchSuggestions(history, { q = it; history = SearchHistory.add(it) }, { history = SearchHistory.remove(it) }, { history = SearchHistory.clear() })
+            q.isBlank() && f == Filter() -> SearchSuggestions(history, genres, { f = f.copy(genre = it) }, { q = it; history = SearchHistory.add(it) }, { history = SearchHistory.remove(it) }, { history = SearchHistory.clear() })
             r == null -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator(strokeWidth = 3.dp) }
             r.isFailure -> Empty(friendly(r.exceptionOrNull()))
             r.getOrThrow().isEmpty() -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {

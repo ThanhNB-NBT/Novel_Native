@@ -166,7 +166,7 @@ fun DetailScreen(id: Int) {
             Column(Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true).offset { IntOffset(0, -off.coerceAtMost(maxOff).roundToInt()) }) {
                 // kéo ngay trên đầu trang cũng thu/mở được (khi cửa sổ thấp đến mức đầu trang chiếm gần hết)
                 Box(Modifier.onSizeChanged { headH = it.height }.scrollable(rememberScrollableState { shift(it) }, Orientation.Vertical)) {
-                    Header(n, tail)
+                    Header(n, cur, tail)
                 }
                 // nội dung hai tab là pager: vuốt ngang theo tay, chạm tab thì lò xo trượt; gạch chân chạy theo currentPage
                 val pager = rememberPagerState(tab) { 2 }
@@ -201,8 +201,8 @@ fun DetailScreen(id: Int) {
                         Column(Modifier.padding(16.dp, 4.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             PaperCard(Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(18.dp, 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Fact("Tác giả", n.author)
                                     Fact("Nguồn", n.source)
+                                    Fact("Số liệu nguồn", n.facts.joinToString(" · "))
                                     Fact("Mã truyện", "#${n.id}")
                                 }
                             }
@@ -414,6 +414,8 @@ fun DetailScreen(id: Int) {
                     }
                     if (recap) RecapSheet(n.id, cur!! - 1) { recap = false }
                 }
+                // có tiến độ đọc là truyện đã ở trong tủ và được báo chương mới (Api.library, Api.notifications) → nút chỉ còn nghĩa với truyện chưa đọc
+                if (cur == null && (uid == null || progress.res != null)) {
                 Spacer(Modifier.width(12.dp))
                 val followed = inLib.res?.getOrNull() == true
                 Surface(
@@ -436,6 +438,7 @@ fun DetailScreen(id: Int) {
                         Spacer(Modifier.width(6.dp))
                         Text(if (followed) "Đang theo dõi" else "Theo dõi", color = if (followed) cs.primary else cs.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, fontFamily = Jakarta)
                     }
+                }
                 }
             }
             if (askTr) TranslateDialog(n.chaptersTranslated, n.chaptersSource, { askTr = false }) { to ->
@@ -528,7 +531,7 @@ private val SheetEdge = 20.dp
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Header(n: Novel, tail: Color) {
+private fun Header(n: Novel, cur: Int?, tail: Color) {
     val cs = MaterialTheme.colorScheme
     Box(Modifier.clipToBounds()) {
         // mờ lũy tiến: đỉnh còn nhận ra bìa, đáy (chỗ chữ trắng) mờ hẳn; Android 12 không có mờ theo vùng → mờ đều như cũ
@@ -545,33 +548,32 @@ private fun Header(n: Novel, tail: Color) {
                     Text(n.title, style = MaterialTheme.typography.headlineSmall, color = Color.White, fontWeight = FontWeight.ExtraBold, maxLines = 3, overflow = TextOverflow.Ellipsis)
                     Spacer(Modifier.height(6.dp))
                     Text(n.author, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(.85f))
+                    Text("${n.chaptersSource} chương · ${Api.statusLabel(n.status)}", Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(.85f))
                 }
             }
-            // thông tin dạng viên thuốc kính mờ + vạch tiến độ dịch, thay cho một dòng chữ xám
-            Row(Modifier.padding(20.dp, 18.dp, 20.dp, 0.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("${n.chaptersSource} chương", Api.statusLabel(n.status), n.source).filter(String::isNotEmpty).forEach {
-                    Text(it, Modifier.clip(CircleShape).background(Color.White.copy(.16f)).padding(horizontal = 11.dp, vertical = 5.dp), style = MaterialTheme.typography.labelMedium, color = Color.White, maxLines = 1)
+            // một thanh cho cả hai mốc: nền = cả truyện, vạch mờ = đã dịch, vạch đặc = đã đọc
+            fun frac(v: Int) = if (n.chaptersSource > 0) (v.toFloat() / n.chaptersSource).coerceIn(0f, 1f) else 0f
+            Column(Modifier.padding(20.dp, 18.dp, 20.dp, 18.dp + SheetEdge), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(Color.White.copy(.2f))) {
+                    Box(Modifier.fillMaxWidth(frac(n.chaptersTranslated)).fillMaxHeight().background(Color.White.copy(.45f)))
+                    if (cur != null) Box(Modifier.fillMaxWidth(frac(cur)).fillMaxHeight().background(Color.White, CircleShape))
                 }
-            }
-            if (n.facts.isNotEmpty()) @OptIn(ExperimentalLayoutApi::class) FlowRow(
-                Modifier.padding(20.dp, 8.dp, 20.dp, 0.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                n.facts.forEach {
-                    Text(it, Modifier.clip(CircleShape).border(1.dp, Color.White.copy(.28f), CircleShape).padding(horizontal = 11.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium, color = Color.White.copy(.9f), maxLines = 1)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (cur != null) Mark(Color.White, "Đọc tới $cur")
+                    Mark(Color.White.copy(.45f), "Đã dịch ${n.chaptersTranslated}/${n.chaptersSource}")
                 }
-            }
-            val frac = if (n.chaptersSource > 0) (n.chaptersTranslated.toFloat() / n.chaptersSource).coerceIn(0f, 1f) else 0f
-            Column(Modifier.padding(20.dp, 12.dp, 20.dp, 18.dp + SheetEdge)) {
-                Row {
-                    Text("Đã dịch", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = Color.White.copy(.8f))
-                    Text("${n.chaptersTranslated}/${n.chaptersSource}", style = monoStyle(12, Color.White), fontWeight = FontWeight.Bold)
-                }
-                LinearProgressIndicator({ frac }, Modifier.padding(top = 5.dp).fillMaxWidth().height(5.dp).clip(CircleShape), color = Color.White, trackColor = Color.White.copy(.22f), gapSize = 0.dp, drawStopIndicator = {})
             }
         }
         // mép trang giấy bo tròn đè lên ảnh: pha dần từ ảnh tối sang giấy sáng luôn ra một dải xám đục
         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(SheetEdge).background(tail, RoundedCornerShape(topStart = SheetEdge, topEnd = SheetEdge)))
     }
+}
+
+/** Chú thích của thanh tiến độ: chấm cùng màu với vạch + chữ. */
+@Composable
+private fun Mark(color: Color, text: String) = Row(verticalAlignment = Alignment.CenterVertically) {
+    Box(Modifier.size(8.dp).background(color, CircleShape))
+    Text(text, Modifier.padding(start = 6.dp), style = MaterialTheme.typography.labelMedium, color = Color.White, fontWeight = FontWeight.SemiBold)
 }
 
 /** Thanh tab dạng viên thuốc: viên nhấn trượt liên tục theo [pos] (vị trí pager, có phần lẻ khi đang vuốt). */

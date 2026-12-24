@@ -195,7 +195,7 @@ fun NotesScreen() {
                     runCatching { ctx.startActivity(Intent.createChooser(send, "Xuất ghi chú (Markdown)")) }
                 }) { Icon(Icons.Rounded.IosShare, "Xuất ghi chú ra Markdown") }
             }
-            if (groups.isEmpty()) Empty("Chưa có gì được lưu.\nGiữ lâu một đoạn khi đọc để lưu.")
+            if (groups.isEmpty()) Empty("Chưa có gì được lưu.\nGiữ lâu một đoạn khi đọc để lưu.", "Mở Tủ truyện", Nav::shelf)
             else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 groups.forEach { g ->
                     item(key = "h${g[0].novelId}", contentType = "h") { Eyebrow(g[0].title, Modifier.padding(start = 4.dp, top = 8.dp)) }
