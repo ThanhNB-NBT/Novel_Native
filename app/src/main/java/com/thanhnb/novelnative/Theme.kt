@@ -178,6 +178,8 @@ fun AppTheme(content: @Composable () -> Unit) {
         ctl.isAppearanceLightStatusBars = !dark
         ctl.isAppearanceLightNavigationBars = !dark
     }
+    // đổi bảng màu (hoặc mở app) → tô lại widget ngoài màn hình chính
+    androidx.compose.runtime.LaunchedEffect(Prefs.accent, Prefs.paper, Prefs.themeMode, dark) { ContinueWidget.refresh(view.context) }
     MaterialTheme(
         scheme,
         shapes = Shapes(

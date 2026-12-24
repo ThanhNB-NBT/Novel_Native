@@ -7,6 +7,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.BitmapShader
@@ -14,10 +15,14 @@ import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Shader
+import android.os.Build
 import android.os.Bundle
 import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.toArgb
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
@@ -129,18 +134,20 @@ object ContinueWidget {
         val btn = id > 0 && when (look) { Look.Row -> false; Look.Wide -> h >= 190; Look.Tall -> w >= 220; Look.Large -> true }
         show(R.id.w_btn, btn)
         show(R.id.w_label, id > 0 && !btn && h >= 130)
-        when (look) {
-            Look.Wide -> if (h >= 160) { rv.setInt(R.id.w_title, "setMaxLines", if (h >= 205) 4 else 3); if (w >= 300) rv.setTextViewTextSize(R.id.w_title, TypedValue.COMPLEX_UNIT_SP, 19f) }
-            Look.Tall -> { if (h >= 200) rv.setInt(R.id.w_title, "setMaxLines", 2); if (w >= 220) rv.setTextViewTextSize(R.id.w_title, TypedValue.COMPLEX_UNIT_SP, 20f) }
-            Look.Row -> {
-                val room = w - h * .75f >= 100 // ô gần vuông: bìa 3:4 sẽ lấn hết chỗ của chữ
-                show(R.id.w_cover, room)
-                if (h >= 86) rv.setInt(R.id.w_title, "setMaxLines", 2)
-            }
-            Look.Large -> {}
+        // luôn đặt lại đủ: kéo đổi cỡ mà giữ nguyên bố cục thì launcher áp chồng lên view cũ
+        val (lines, size) = when (look) {
+            Look.Row -> (if (h >= 86) 2 else 1) to 15f
+            Look.Wide -> (if (h >= 205) 4 else if (h >= 160) 3 else 2) to (if (w >= 300 && h >= 160) 19f else 17f)
+            Look.Tall -> (if (h >= 200) 2 else 1) to (if (w >= 220) 20f else 15f)
+            Look.Large -> 5 to 20f
         }
+        rv.setInt(R.id.w_title, "setMaxLines", lines)
+        rv.setTextViewTextSize(R.id.w_title, TypedValue.COMPLEX_UNIT_SP, size)
+        show(R.id.w_cover, look != Look.Row || w - h * .75f >= 100) // hàng gần vuông: bìa 3:4 sẽ lấn hết chỗ của chữ
+        paint(c, rv, tinted = id <= 0 || cover == null)
         if (id <= 0) { // chưa có snapshot / chưa đăng nhập: chỉ mời mở app
             rv.setTextViewText(R.id.w_title, c.getString(R.string.widget_continue_empty))
+            show(R.id.w_progress, false)
             rv.setInt(R.id.w_title, "setMaxLines", ((h - 16) / 21).toInt().coerceIn(1, 3))
         } else {
             val idx = sp.getInt("chapter", 0)
@@ -153,14 +160,45 @@ object ContinueWidget {
             rv.setTextViewText(R.id.w_pct, "$pct%")
             show(R.id.w_pct, total > 0)
             show(R.id.w_bar, total > 0 && (h <= 0 || h >= 68)) // hàng quá thấp: còn chỗ cho tên và phần trăm thôi
-            rv.setProgressBar(R.id.w_bar, 100, pct.coerceAtLeast(2), false) // truyện dài đọc mấy chương đầu vẫn thấy vạch
-            if (cover != null) rv.setImageViewBitmap(R.id.w_cover, cover)
+            rv.setInt(R.id.w_fill, "setImageLevel", pct.coerceAtLeast(2) * 100) // truyện dài đọc mấy chương đầu vẫn thấy vạch
         }
+        if (id > 0 && cover != null) rv.setImageViewBitmap(R.id.w_cover, cover) else rv.setImageViewResource(R.id.w_cover, R.drawable.widget_cover_empty)
         rv.setOnClickPendingIntent(
             android.R.id.background,
             PendingIntent.getActivity(c, 0, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE),
         )
         return rv
+    }
+
+    internal class Tone(val bg: Color, val text: Color, val sub: Color, val accent: Color, val track: Color, val onAccent: Color)
+
+    /** Màu widget (khi máy sáng, khi máy tối) theo bảng màu chọn trong app; ép Sáng/Tối trong app thì hai bên như nhau. */
+    internal fun tones(accent: Int, paper: Int, mode: Int): Pair<Tone, Tone> {
+        fun of(dark: Boolean) = schemeFor(accents.getOrElse(accent) { accents[0] }, papers.getOrElse(paper) { papers[0] }, dark).first.let {
+            val card = it.surfaceContainerLow
+            Tone(card, it.onSurface, it.onSurfaceVariant, it.primary, it.primary.copy(alpha = .22f).compositeOver(card), it.onPrimary)
+        }
+        return of(mode == 2) to of(mode != 1)
+    }
+
+    /** [tinted] = đang hiện bìa thế (nhuộm màu nhấn); bìa thật thì gỡ màu nhuộm cũ. */
+    private fun paint(c: Context, rv: RemoteViews, tinted: Boolean) {
+        val sp = c.getSharedPreferences("app", Context.MODE_PRIVATE) // đọc thẳng: widget có thể chạy khi Prefs chưa init
+        val (day, night) = tones(sp.getInt("accent", 0), sp.getInt("paper", 0), sp.getInt("theme_mode", 0))
+        val dark = c.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+        fun set(method: String, vararg ids: Int, pick: (Tone) -> Color) = ids.forEach {
+            if (Build.VERSION.SDK_INT >= 31) rv.setColorInt(it, method, pick(day).toArgb(), pick(night).toArgb())
+            // shortcut: trước Android 12 không gửi được cặp sáng/tối, máy đổi chế độ thì widget đổi theo ở lần vẽ sau (mở app là vẽ lại)
+            else rv.setInt(it, method, pick(if (dark) night else day).toArgb())
+        }
+        set("setColorFilter", R.id.w_bg) { it.bg }
+        set("setColorFilter", R.id.w_track) { it.track }
+        set("setColorFilter", R.id.w_fill, R.id.w_btn_bg) { it.accent }
+        set("setColorFilter", R.id.w_cover) { if (tinted) it.accent else Color.Transparent }
+        set("setTextColor", R.id.w_title) { it.text }
+        set("setTextColor", R.id.w_sub) { it.sub }
+        set("setTextColor", R.id.w_label, R.id.w_pct) { it.accent }
+        set("setTextColor", R.id.w_btn_text) { it.onAccent }
     }
 
     /** Cắt bìa về 3:4 và bo góc ngay trong ảnh: RemoteViews không bo được ImageView trước Android 12. */
