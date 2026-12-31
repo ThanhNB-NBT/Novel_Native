@@ -1,5 +1,8 @@
 package com.thanhnb.novelnative
 
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CoroutineScope
@@ -396,12 +399,13 @@ private fun RowScope.DockItem(t: TabItem, i: Int, pos: () -> Float, badge: Int, 
     val scale by animateFloatAsState(if (pressed) .9f else 1f, spring(.55f, 520f), label = "s")
     Column(
         Modifier.weight(1f).fillMaxHeight().graphicsLayer { scaleX = scale; scaleY = scale }
-            .clip(RoundedCornerShape(26.dp)).clickable(src, null, onClick = onClick),
+            .clip(RoundedCornerShape(26.dp)).selectable(on, src, null, role = Role.Tab, onClick = onClick),
         Arrangement.Center, Alignment.CenterHorizontally,
     ) {
         BadgedBox({ if (badge > 0 && !on) Badge { Text("$badge") } }) { Icon(if (on) t.on else t.off, null, Modifier.size(24.dp), color) }
         Text(
-            t.label, color = color, fontSize = 10.5.sp, lineHeight = 14.sp, fontFamily = Jakarta,
+            // ô tab rộng cố định: chữ chỉ phóng tới 1.15 lần, hơn nữa là "Khám phá" bị cắt hai đầu
+            t.label, color = color, fontSize = with(LocalDensity.current) { (10.5f * fontScale.coerceAtMost(1.15f)).dp.toSp() }, lineHeight = 14.sp, fontFamily = Jakarta,
             fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, maxLines = 1, softWrap = false,
         )
     }

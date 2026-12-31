@@ -49,6 +49,7 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -103,12 +104,16 @@ private fun Brand() {
         Image(painterResource(R.drawable.gt_logo), null, Modifier.height(44.dp), colorFilter = ColorFilter.tint(cs.onSurface))
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
-            Text("Khám phá", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+            Text("Khám phá", style = MaterialTheme.typography.labelMedium, color = cs.onSurface)
             Text("Gác truyện", style = MaterialTheme.typography.headlineMedium.copy(fontFamily = Jakarta, fontWeight = FontWeight.ExtraBold, fontSize = 30.sp, letterSpacing = (-0.8).sp))
         }
         IconButton({ Nav.push(Screen.Search) }) { Icon(Icons.Rounded.Search, "Tìm truyện") }
     }
 }
+
+/** Lớp màu nền phủ lên bìa mờ sau tiêu đề: từ .66 trở lên thì chữ chính đạt 4.5:1 trên mọi bìa, mọi nền (ThemeContrastTest). */
+internal const val HERO_SCRIM = .7f
+private val HeroHeader = 78.dp // chiều cao dành cho Brand(), dưới thanh trạng thái; bìa bắt đầu ngay sau đó
 
 /** Băng chuyền đề cử: nền là chính bìa phóng to + mờ, tan dần vào giấy; bìa nét đứng giữa như poster. */
 @Composable
@@ -116,9 +121,15 @@ private fun HeroCarousel(items: List<Novel>) {
     val pager = rememberPagerState { items.size }
     val cs = MaterialTheme.colorScheme
     val bg = cs.background
+    val statusBar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    // cỡ chữ máy phóng to: tiêu đề và cụm chữ dưới bìa cao thêm, không nới theo thì nút "Đọc ngay" bị bẹp
+    val big = (LocalDensity.current.fontScale - 1f).coerceAtLeast(0f)
+    val header = HeroHeader + 40.dp * big
+    val height = 400.dp + 130.dp * big + statusBar
+    val headerEnd = (statusBar + header) / height
     Column {
         HorizontalPager(
-            pager, Modifier.fillMaxWidth().height(400.dp + WindowInsets.statusBars.asPaddingValues().calculateTopPadding()),
+            pager, Modifier.fillMaxWidth().height(height),
             flingBehavior = PagerDefaults.flingBehavior(pager, snapAnimationSpec = spring(dampingRatio = .8f, stiffness = Spring.StiffnessLow)),
         ) { page ->
             val n = items[page]
@@ -139,9 +150,9 @@ private fun HeroCarousel(items: List<Novel>) {
                 )
                 // màu chủ đạo của bìa nhuộm nhẹ lên lớp mờ; nằm trong vùng bị mặt nạ nên cũng tan dần về nền trang
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to amb.copy(amb.alpha * .45f), .7f to amb.copy(amb.alpha * .28f), 1f to amb.copy(amb.alpha * .28f))))
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to bg.copy(.78f), 0.3f to bg.copy(.25f), 0.62f to bg.copy(.8f), 1f to bg.copy(.8f))))
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to bg.copy(.78f), headerEnd to bg.copy(HERO_SCRIM), headerEnd + .14f to bg.copy(.25f), 0.62f to bg.copy(.8f), 1f to bg.copy(.8f))))
                 }
-                Column(Modifier.fillMaxSize().statusBarsPadding().padding(top = 78.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(Modifier.fillMaxSize().statusBarsPadding().padding(top = header), horizontalAlignment = Alignment.CenterHorizontally) {
                     Cover(
                         n.cover, 132.dp, 185.dp, label = n.title, flat = true, share = "hero:${n.id}",
                         modifier = Modifier

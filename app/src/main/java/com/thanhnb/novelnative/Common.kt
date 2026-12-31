@@ -615,7 +615,7 @@ fun BlurHeaderPage(header: @Composable () -> Unit, content: @Composable (top: Dp
     }
     var h by remember { mutableIntStateOf(0) }
     Box(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize().hazeSource(glass)) { content(with(LocalDensity.current) { h.toDp() }) }
+        Box(Modifier.fillMaxSize().hazeSource(glass)) { content(with(LocalDensity.current) { h.toDp() } + 16.dp) } // + 16dp: dòng đầu không nằm dưới dải tan 24dp
         // lớp màu giấy đặc ở đỉnh, tan dần ở đáy: chữ tiêu đề vẫn đọc được cả khi máy không vẽ được kính (máy ảo, GPU yếu)
         // đặc suốt chiều cao tiêu đề, rồi một dải 24dp tan dần ngay dưới: không mép cắt, chữ cuộn lên không chọc qua tên trang
         val veil = remember(bg) { Brush.verticalGradient(0f to bg.copy(.94f), 1f to bg.copy(.86f)) }

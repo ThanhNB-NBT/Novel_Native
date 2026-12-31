@@ -43,6 +43,16 @@ class ThemeContrastTest {
         assertTrue("${fails.size} cặp màu không đạt:\n" + fails.take(40).joinToString("\n"), fails.isEmpty())
     }
 
+    /** Tiêu đề Khám phá nằm trên bìa mờ: phủ HERO_SCRIM thì chữ vẫn ≥ 4.5:1 kể cả bìa đen tuyền hay trắng tinh. */
+    @Test fun heroHeaderIsReadableOnAnyCover() {
+        val fails = papers.flatMap { p -> listOf(false, true).flatMap { dark -> listOf(Color.Black, Color.White).mapNotNull { cover ->
+            val cs = schemeFor(accents[0], p, dark).first
+            val c = contrast(cs.onSurface, cs.background.copy(HERO_SCRIM).compositeOver(cover))
+            if (c < 4.5f) "${p.name} ${if (dark) "tối" else "sáng"}: %.2f".format(c) else null
+        } } }
+        assertTrue(fails.joinToString("\n"), fails.isEmpty())
+    }
+
     /** Màn đọc dùng bảng màu riêng: chữ phụ (%, thanh TTS, gợi ý tự cuộn — cả trên viên nền 0.08) ≥ 4.5:1, icon thanh trên ≥ 3:1. */
     @Test fun readerDimInkIsReadable() {
         val fails = readerColors.flatMap { r ->
